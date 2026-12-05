@@ -1,10 +1,23 @@
 /* Vigie-fridge — app.js — © 2026 Jérémy Bizeul / Vigie-lance
-   Point d'entrée : démarre l'appli. */
+   Point d'entrée : barre de navigation et démarrage. */
 (function () {
   'use strict';
+  VF.onglet = function (nom) {
+    document.querySelectorAll('#nav button').forEach(function (b) { b.classList.toggle('actif', b.dataset.o === nom); });
+    VF.$('#nav').hidden = !VF.jeton();
+    VF.$('#btn-menu').hidden = !VF.jeton();
+  };
+  VF.demarrer = function () {
+    VF.$('#menu').hidden = true;
+    if (VF.jeton()) VF.ecranEquipements();
+    else { VF.onglet(''); VF.ecranAuth('connexion'); }
+  };
   document.addEventListener('DOMContentLoaded', function () {
-    VF.$('#app').innerHTML =
-      '<div class="carte"><strong>Vigie-fridge</strong> — version ' + VF.esc(VF.VERSION) +
-      '<p>Application en construction.</p></div>';
+    VF.$('#nav [data-o=equip]').onclick = VF.ecranEquipements;
+    VF.$('#nav [data-o=alertes]').onclick = VF.ecranAlertes;
+    VF.$('#btn-menu').onclick = function () { const m = VF.$('#menu'); m.hidden = !m.hidden; };
+    VF.$('#btn-deco').onclick = VF.deconnexion;
+    VF.$('#version').textContent = 'version ' + VF.VERSION;
+    VF.demarrer();
   });
 })();
