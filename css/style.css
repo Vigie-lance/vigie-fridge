@@ -34,3 +34,4 @@ hr { border:0; border-top:1px solid #e3e9ef; margin:14px 0; }
 .footer { text-align:center; font-size:.75rem; color:#6b7a88; padding:8px 16px 16px; }
 [hidden]{display:none!important}
 h2.lieu { margin:18px 4px 8px; color:var(--bleu); }
+.pastille.manquant { background:#fff8e1; color:#8d6e00; border:1px dashed #e0a800; font-weight:600; }

@@ -57,9 +57,17 @@ VF.dateTxt = function (d) {
   return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : p[1] + '/' + p[0];
 };
 VF.etatDate = function (s, jours) {
+  if (s.infoManquante) return 'manquant';
   const fin = new Date(s.dateLimiteFin).getTime(), now = Date.now();
   if (fin < now - 86400000) return s.typeDate === 'DLC' ? 'rouge' : 'orange';
   if (fin < now + (jours || 30) * 86400000) return 'bientot';
   return 'ok';
 };
 VF.TYPES = { congelateur_bac: 'Congélateur bac', congelateur_armoire: 'Congélateur armoire', combo: 'Combiné', cellier: 'Cellier', frigo: 'Frigo', autre: 'Autre' };
+
+// Pastille de date d'une ligne de stock (« date à compléter » si manquante)
+VF.pastille = function (s) {
+  const et = VF.etatDate(s);
+  if (et === 'manquant') return '<span class="pastille manquant">⚠ date à compléter</span>' + (s.note ? ' <span class="aide">' + VF.esc(s.note) + '</span>' : '');
+  return '<span class="pastille ' + et + '">' + VF.esc(s.typeDate) + ' ' + VF.esc(VF.dateTxt(s.dateLimite)) + '</span>' + (s.note ? ' <span class="aide">' + VF.esc(s.note) + '</span>' : '');
+};

@@ -55,8 +55,8 @@
         lignes.forEach(function (s) {
           const et = VF.etatDate(s);
           h += '<div class="ligne"><div><strong>' + E(s.produitNom) + '</strong> × ' + E(s.quantite) +
-            '<br><span class="pastille ' + et + '">' + E(s.typeDate) + ' ' + E(VF.dateTxt(s.dateLimite)) + '</span>' + (s.numLot ? ' <span class="aide">lot ' + E(s.numLot) + '</span>' : '') + '</div>' +
-            (peutEcrire ? '<div class="actions"><button data-a="conso" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Sortir</button><button data-a="dep" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Déplacer</button></div>' : '') + '</div>';
+            '<br>' + VF.pastille(s) + (s.numLot ? ' <span class="aide">lot ' + E(s.numLot) + '</span>' : '') + '</div>' +
+            (peutEcrire ? '<div class="actions">' + (s.infoManquante ? '<button data-a="comp" data-id="' + E(s._id) + '">Compléter</button>' : '') + '<button data-a="conso" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Sortir</button><button data-a="dep" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Déplacer</button></div>' : '') + '</div>';
         });
         h += '</div>';
       });
@@ -66,7 +66,7 @@
       const fe = VF.$('#f-emp');
       if (fe) fe.onsubmit = async function (ev) { ev.preventDefault(); try { await VF.api('POST', '/api/equipements/' + id + '/emplacements', { nom: ev.target.nom.value }); VF.ecranEquipement(id); } catch (e) { VF.toast(e.message, true); } };
       document.querySelectorAll('.actions button').forEach(function (b) {
-        b.onclick = function () { b.dataset.a === 'conso' ? VF.sortir(b.dataset.id, +b.dataset.q, q) : VF.deplacer(b.dataset.id, +b.dataset.q, q); };
+        b.onclick = function () { b.dataset.a === 'comp' ? VF.completer(b.dataset.id, function () { VF.ecranEquipement(q._id); }) : b.dataset.a === 'conso' ? VF.sortir(b.dataset.id, +b.dataset.q, q) : VF.deplacer(b.dataset.id, +b.dataset.q, q); };
       });
     } catch (e) { VF.toast(e.message, true); VF.ecranEquipements(); }
   };
