@@ -1,0 +1,9 @@
+{
+  "name": "Vigie-fridge",
+  "short_name": "Vigie-fridge",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f4f7fa",
+  "theme_color": "#0b5ea8",
+  "lang": "fr"
+}
