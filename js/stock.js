@@ -33,7 +33,7 @@
       '<label>Nom du produit<input name="nom" required maxlength="160" value="' + E(prod.nom || '') + '"></label>' +
       '<label>Marque<input name="marque" maxlength="80" value="' + E(prod.marque || '') + '"></label>' +
       '<hr>' + (equip ? '<label>Emplacement<select name="emp" required>' + emps.map(function (e) { return '<option value="' + E(e.id) + '">' + E(e.nom) + '</option>'; }).join('') + '</select></label>' : '<p class="aide">Ce produit ira dans « À ranger » : tu choisiras le congélateur plus tard.</p>') +
-      '<label>Quantité<input name="qte" type="number" min="1" value="1" required inputmode="numeric"></label>' +
+      '<div class="enligne"><label style="flex:1">Quantité<input name="qte" type="number" min="0.001" step="any" value="1" required inputmode="decimal"></label><label style="flex:1">Unité<select name="unite"><option value="u">unité(s)</option><option value="g">g</option><option value="kg">kg</option><option value="mL">mL</option><option value="L">L</option></select></label></div>' +
       '<label>Type de date<select name="typeDate"><option value="DLC">DLC — à consommer jusqu\'au (danger après)</option><option value="DDM">DDM — à consommer de préférence avant</option></select></label>' +
       '<div class="enligne"><label><input type="radio" name="prec" value="jour" checked> Jour précis</label><label><input type="radio" name="prec" value="mois"> Mois seul</label></div>' +
       '<label>Date<input name="dJour" type="date" required></label>' +
@@ -41,39 +41,65 @@
       '<label>Numéro de lot (facultatif)<input name="lot" maxlength="60"></label>' +
       '<label>Prix unitaire en € (facultatif)<input name="prix" type="number" step="0.01" min="0" inputmode="decimal"></label>' +
       '<label>Magasin (facultatif)<input name="mag" maxlength="80"></label>' +
+      '<details id="opts"><summary>Options : frigo, fait maison, bouteille</summary>' +
+      '<label><input type="checkbox" name="maison"> Plat fait maison (sans date d\'étiquette)</label>' +
+      '<div id="b-maison" hidden><label>Date de préparation<input name="dFab" type="date" value="' + aujourdhui + '"></label><label>Se conserve (jours)<input name="dureeMaison" type="number" min="1" inputmode="numeric" placeholder="Ex. 3"></label></div>' +
+      '<label>Déjà ouvert le<input name="ouvertLe" type="date"></label>' +
+      '<label>À consommer sous (jours après ouverture)<input name="dureeOuv" type="number" min="1" inputmode="numeric" placeholder="Ex. 3"></label>' +
+      '<hr><p class="aide">Bouteille (cave à vin)</p><label>Millésime<input name="millesime" type="number" min="1800" max="2100" inputmode="numeric"></label>' +
+      '<label>Appellation<input name="appellation" maxlength="100"></label><label>Garde conseillée jusqu\'en (année)<input name="garde" type="number" min="1900" max="2200" inputmode="numeric"></label></details>' +
       '<button class="principal gros" type="submit">Enregistrer en stock</button></form>', 'Fiche produit', function () { VF.ecranAjout(equip); });
     const f = VF.$('#f-prod');
     function bascule() {
       const m = f.prec.value === 'mois';
-      f.dJour.required = !m; f.dJour.parentElement.hidden = m; f.dMois.required = m; VF.$('#l-mois').hidden = !m;
+      const libre = f.maison.checked || !!f.garde.value || (f.ouvertLe.value && f.dureeOuv.value);
+      f.dJour.required = !m && !libre; f.dJour.parentElement.hidden = m; f.dMois.required = m && !libre; VF.$('#l-mois').hidden = !m;
+      VF.$('#b-maison').hidden = !f.maison.checked;
     }
     f.prec.forEach ? f.prec.forEach(function (r) { r.onchange = bascule; }) : null;
+    ['maison', 'garde', 'ouvertLe', 'dureeOuv'].forEach(function (n) { f[n].onchange = bascule; f[n].oninput = bascule; });
+    // Ouvre les options quand l'emplacement choisi est au frigo ou que l'équipement est une cave
+    const zoneChoisie = function () { const m = emps.find(function (x) { return x.id === (f.emp && f.emp.value); }); return m ? m.zone : null; };
+    if (equip && (equip.type === 'cave' || zoneChoisie() === 'positif')) VF.$('#opts').open = true;
+    if (f.emp && f.emp.onchange !== undefined) f.emp.onchange = function () { if (zoneChoisie() === 'positif') VF.$('#opts').open = true; };
     f.onsubmit = async function (ev) {
       ev.preventDefault();
       const btn = VF.$('button[type=submit]', f); btn.disabled = true;
       try {
-        const dateLimite = f.prec.value === 'mois' ? f.dMois.value : f.dJour.value;
-        if (!dateLimite) throw new Error('Renseigne la date.');
+        let dateLimite = f.prec.value === 'mois' ? f.dMois.value : f.dJour.value, typeDate = f.typeDate.value;
+        const extra = {};
+        if (f.maison.checked) {
+          if (!f.dFab.value || !f.dureeMaison.value) throw new Error('Plat maison : indique la date de préparation et la durée de conservation.');
+          const x = new Date(f.dFab.value + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + (+f.dureeMaison.value));
+          dateLimite = x.toISOString().slice(0, 10); typeDate = 'DLC'; extra.maisonFait = true; extra.dateFabrication = f.dFab.value;
+        } else if (!dateLimite && f.garde.value) { dateLimite = f.garde.value + '-12'; typeDate = 'DDM'; }
+        if (f.ouvertLe.value || f.dureeOuv.value) {
+          if (!(f.ouvertLe.value && f.dureeOuv.value)) throw new Error('Ouverture : indique la date d\'ouverture ET la durée de conservation après ouverture.');
+          extra.ouvertLe = f.ouvertLe.value; extra.dureeApresOuverture = +f.dureeOuv.value;
+        }
+        if (f.millesime.value || f.appellation.value || f.garde.value) extra.details = { millesime: f.millesime.value || undefined, appellation: f.appellation.value || undefined, gardeJusqua: f.garde.value || undefined };
+        if (!dateLimite && !extra.ouvertLe) throw new Error('Renseigne la date.');
         let produitId = prod._id;
         if (!produitId) {
           const p = await VF.api('POST', '/api/produits', { nom: f.nom.value, marque: f.marque.value, codeBarres: code || undefined,
             conditionnement: prod.conditionnement, categorie: prod.categorie, imageUrl: prod.imageUrl, nutriscore: prod.nutriscore, source: source === 'openfoodfacts' ? 'openfoodfacts' : 'manuel' });
           produitId = p._id;
         }
-        await VF.api('POST', '/api/stock', { equipementId: equip ? equip._id : undefined, emplacementId: equip ? f.emp.value : undefined, produitId: produitId, quantite: +f.qte.value,
-          numLot: f.lot.value || undefined, typeDate: f.typeDate.value, dateLimite: dateLimite, dateCongelation: aujourdhui,
-          prixUnitaire: f.prix.value ? +f.prix.value : undefined, magasin: f.mag.value || undefined });
+        await VF.api('POST', '/api/stock', { equipementId: equip ? equip._id : undefined, emplacementId: equip ? f.emp.value : undefined, produitId: produitId, quantite: +f.qte.value, unite: f.unite.value,
+          numLot: f.lot.value || undefined, typeDate: dateLimite ? typeDate : undefined, dateLimite: dateLimite || undefined, dateCongelation: (equip && equip.type && /congelateur|combo/.test(equip.type)) || !equip ? aujourdhui : undefined,
+          prixUnitaire: f.prix.value ? +f.prix.value : undefined, magasin: f.mag.value || undefined, ...extra });
         VF.toast('Ajouté au stock ✔'); equip ? VF.ecranEquipement(equip._id) : VF.ecranARanger();
       } catch (e) { VF.toast(e.message, true); btn.disabled = false; }
     };
   };
 
   // ---- Sortie de stock
-  VF.sortir = async function (id, max, equip) {
-    const rep = max > 1 ? prompt('Combien en sortir ? (1 à ' + max + ')', '1') : '1';
+  VF.sortir = async function (id, max, equip, unite) {
+    const vrac = unite && unite !== 'u';
+    const rep = (vrac || max > 1) ? prompt('Quelle quantité sortir' + (vrac ? ' (en ' + unite + ')' : '') + ' ? (max ' + max + ')', vrac ? String(max) : '1') : '1';
     if (rep === null) return;
-    const q = parseInt(rep, 10);
-    if (!(q >= 1 && q <= max)) { VF.toast('Quantité invalide', true); return; }
+    const q = vrac ? parseFloat(String(rep).replace(',', '.')) : parseInt(rep, 10);
+    if (!(q > 0 && q <= max) || (!vrac && q < 1)) { VF.toast('Quantité invalide', true); return; }
     try { await VF.api('POST', '/api/stock/' + id + '/consommer', { quantite: q }); VF.toast('Sorti du stock'); equip ? VF.ecranEquipement(equip._id) : VF.ecranARanger(); }
     catch (e) { VF.toast(e.message, true); }
   };
@@ -81,7 +107,7 @@
   // ---- Déplacement : autre emplacement, autre équipement, ou autre lieu (ex. Le Moustoir -> Bannalec)
   VF.deplacer = function (id, max, equip) {
     const eq = VF.equips.filter(function (q) { return q.droit !== 'lecture' && (q.emplacements || []).length; });
-    const lieu = function (q) { return (VF.lieux && VF.lieux[q.foyerId]) || ''; };
+    const lieu = function (q) { return q.lieu || (VF.lieux && VF.lieux[q.foyerId]) || ''; };
     const nomEq = function (q) { return q.nom + (lieu(q) ? ' (' + lieu(q) + ')' : ''); };
     function emps(i) { return eq[i].emplacements.map(function (e) { return '<option value="' + E(e.id) + '">' + E(e.nom) + '</option>'; }).join(''); }
     const i0 = Math.max(0, eq.findIndex(function (q) { return q._id === equip._id; }));
@@ -114,7 +140,7 @@
       if (!l.length) h += '<div class="carte"><p>Rien à ranger. 👍</p></div>';
       l.forEach(function (s) {
         const et = VF.etatDate(s);
-        h += '<div class="carte"><div class="ligne"><div>' + VF.mini(s) + '<strong>' + E(s.produitNom) + '</strong> × ' + E(s.quantite) +
+        h += '<div class="carte"><div class="ligne"><div>' + VF.mini(s) + '<strong>' + E(s.produitNom) + '</strong> × ' + VF.qteTxt(s) +
           '<br>' + VF.pastille(s) + (s.numLot ? ' <span class="aide">lot ' + E(s.numLot) + '</span>' : '') + '</div>' +
           '<div class="actions">' + (s.infoManquante ? '<button data-a="c" data-id="' + E(s._id) + '">Compléter</button>' : '') + '<button data-a="r" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Ranger</button><button data-a="s" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Sortir</button></div></div></div>';
       });
@@ -178,7 +204,7 @@
         if (!l.length) { zone.innerHTML = '<div class="carte"><p>Aucun produit trouvé dans ton stock.</p></div>'; return; }
         zone.innerHTML = '<p class="aide">' + l.length + ' résultat' + (l.length > 1 ? 's' : '') + '</p>' + l.map(function (s) {
           const ou = s.equipementNom ? E(s.equipementNom) + (s.emplacementNom ? ' › ' + E(s.emplacementNom) : '') : 'À ranger (pas encore placé)';
-          return '<button class="carte lien" data-id="' + E(s.equipementId || '') + '">' + VF.mini(s) + '<strong>' + E(s.produitNom) + '</strong> × ' + E(s.quantite) +
+          return '<button class="carte lien" data-id="' + E(s.equipementId || '') + '">' + VF.mini(s) + '<strong>' + E(s.produitNom) + '</strong> × ' + VF.qteTxt(s) +
             '<br>' + VF.pastille(s) + (s.numLot ? ' <span class="aide">lot ' + E(s.numLot) + '</span>' : ' <span class="aide">lot inconnu</span>') +
             '<br><span class="aide">📍 ' + ou + '</span></button>';
         }).join('');
@@ -196,7 +222,7 @@
       let h = l.length ? '' : '<div class="carte"><p>Rien à signaler : aucune date dans les 30 jours. 👍</p></div>';
       l.forEach(function (s) {
         const et = VF.etatDate(s);
-        h += '<button class="carte lien" data-id="' + E(s.equipementId || '') + '">' + VF.mini(s) + '<strong>' + E(s.produitNom) + '</strong> × ' + E(s.quantite) +
+        h += '<button class="carte lien" data-id="' + E(s.equipementId || '') + '">' + VF.mini(s) + '<strong>' + E(s.produitNom) + '</strong> × ' + VF.qteTxt(s) +
           '<br>' + (et === 'manquant' ? VF.pastille(s) : '<span class="pastille ' + et + '">' + E(s.typeDate) + ' ' + E(VF.dateTxt(s.dateLimite)) + (et === 'rouge' ? ' — DÉPASSÉE, ne pas consommer' : et === 'orange' ? ' — dépassée (à juger)' : '') + '</span>') +
           '<br><span class="aide">' + E(s.equipementId ? (noms[s.equipementId] || '') : 'À ranger') + '</span></button>';
       });

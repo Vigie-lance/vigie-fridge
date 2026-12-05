@@ -6,6 +6,7 @@ const { col } = require('../db');
 const { equipementAvecDroit } = require('../access');
 const { HttpError, oid, str, num, dateEtiquette, wrap } = require('../util');
 
+const { uniteValide, quantiteValide, arrondi, limiteApresOuverture, JOUR } = require('../regles');
 const TYPES_DATE = ['DLC', 'DDM'];
 const empExiste = (equip, empId) => (equip.emplacements || []).some((e) => e.id.equals(empId));
 // Ajoute la vignette du produit (imageUrl du catalogue) à chaque ligne de stock
@@ -15,6 +16,23 @@ async function avecImages(liste) {
   const prods = await col('produits').find({ _id: { $in: ids.map((i) => oid(i)) } }, { projection: { imageUrl: 1 } }).toArray();
   const img = {}; prods.forEach((x) => { img[String(x._id)] = x.imageUrl || ''; });
   return liste.map((l) => ({ ...l, imageUrl: img[String(l.produitId)] || '' }));
+}
+// Après ouverture : la date limite devient la plus proche entre l'étiquette et (ouverture + durée) ; consommation après ouverture = DLC
+function appliquerOuverture(ligne, ouvertLe, duree) {
+  const etiquette = ligne.dateLimiteFinEtiquette !== undefined ? ligne.dateLimiteFinEtiquette : (ligne.infoManquante ? null : ligne.dateLimiteFin);
+  const { fin, parOuverture } = limiteApresOuverture(etiquette, ouvertLe, duree);
+  const maj = { ouvertLe, dureeApresOuverture: duree, dateLimiteFinEtiquette: etiquette || null, dateLimiteFin: fin, infoManquante: false };
+  if (parOuverture) Object.assign(maj, { dateLimite: fin.toISOString().slice(0, 10), precision: 'jour', typeDate: 'DLC' });
+  return maj;
+}
+// Détails d'une bouteille (cave à vin) : millésime, appellation, garde conseillée
+function lireDetails(d) {
+  if (!d || typeof d !== 'object') return undefined;
+  const out = {};
+  if (d.millesime) out.millesime = num(d.millesime, 'Millésime', { min: 1800, max: 2100 });
+  if (d.appellation) out.appellation = str(d.appellation, 'Appellation', 100);
+  if (d.gardeJusqua) out.gardeJusqua = num(d.gardeJusqua, 'Garde jusqu\'en', { min: 1900, max: 2200 });
+  return Object.keys(out).length ? out : undefined;
 }
 const mouvement = (m) => col('mouvements').insertOne({ ...m, date: new Date() });
 
@@ -37,9 +55,13 @@ router.post('/', wrap(async (req, res) => {
     typeDate = str(req.body.typeDate, 'Type de date', 3);
     if (!TYPES_DATE.includes(typeDate)) throw new HttpError(400, 'Type de date : DLC ou DDM');
   }
+  const unite = uniteValide(req.body.unite);
   const doc = {
     equipementId, emplacementId, produitId: produit._id, produitNom: produit.nom,
-    quantite: num(req.body.quantite, 'Quantité', { min: 1, max: 9999 }),
+    unite, quantite: quantiteValide(req.body.quantite, unite),
+    maisonFait: req.body.maisonFait ? true : undefined,
+    dateFabrication: req.body.dateFabrication ? dateEtiquette(req.body.dateFabrication).dateLimiteFin : undefined,
+    details: lireDetails(req.body.details),
     numLot: str(req.body.numLot, 'Numéro de lot', 60, false),
     typeDate, ...(sansDate ? { dateLimite: null, precision: null, dateLimiteFin: null, infoManquante: true } : dateEtiquette(req.body.dateLimite)),
     note: str(req.body.note, 'Note', 200, false),
@@ -48,6 +70,9 @@ router.post('/', wrap(async (req, res) => {
     magasin: str(req.body.magasin, 'Magasin', 80, false),
     creePar: req.userId, creeLe: new Date(),
   };
+  if (req.body.ouvertLe && req.body.dureeApresOuverture) {
+    Object.assign(doc, appliquerOuverture(doc, dateEtiquette(req.body.ouvertLe).dateLimiteFin, num(req.body.dureeApresOuverture, 'Durée après ouverture', { min: 1, max: 3650 })));
+  }
   const r = await col('stock').insertOne(doc);
   await mouvement({ type: 'entree', stockId: r.insertedId, produitId: produit._id, produitNom: produit.nom, equipementId, vers: emplacementId, quantite: doc.quantite, userId: req.userId });
   res.status(201).json({ ...doc, _id: r.insertedId });
@@ -133,12 +158,36 @@ router.patch('/:id', wrap(async (req, res) => {
 // Consommation (sortie de stock) — alimente l'historique de consommation
 router.post('/:id/consommer', wrap(async (req, res) => {
   const { s } = await chargerStock(oid(req.params.id), req.userId, 'ecriture');
-  const q = num(req.body.quantite ?? 1, 'Quantité', { min: 1, max: 9999 });
+  const unite = uniteValide(s.unite);
+  const q = quantiteValide(req.body.quantite ?? 1, unite);
   const r = await col('stock').findOneAndUpdate({ _id: s._id, quantite: { $gte: q } }, { $inc: { quantite: -q } }, { returnDocument: 'after' });
   if (!r) throw new HttpError(409, 'Quantité insuffisante en stock');
-  await mouvement({ type: 'consommation', stockId: s._id, produitId: s.produitId, produitNom: s.produitNom, equipementId: s.equipementId, de: s.emplacementId, quantite: q, prixUnitaire: s.prixUnitaire, userId: req.userId });
-  if (r.quantite === 0) await col('stock').deleteOne({ _id: s._id, quantite: 0 });
-  res.json({ restant: r.quantite });
+  await mouvement({ type: 'consommation', stockId: s._id, produitId: s.produitId, produitNom: s.produitNom, equipementId: s.equipementId, de: s.emplacementId, quantite: q, unite, prixUnitaire: s.prixUnitaire, userId: req.userId });
+  const restant = arrondi(r.quantite);
+  if (restant <= 0) await col('stock').deleteOne({ _id: s._id, quantite: { $lte: 0.0005 } });
+  else if (restant !== r.quantite) await col('stock').updateOne({ _id: s._id }, { $set: { quantite: restant } });
+  res.json({ restant: Math.max(0, restant) });
+}));
+
+// Ouverture d'un produit (frigo surtout) : « ouvert le … », à consommer sous N jours. Si on n'ouvre qu'une partie de la ligne, elle est scindée.
+router.post('/:id/ouvrir', wrap(async (req, res) => {
+  const { s } = await chargerStock(oid(req.params.id), req.userId, 'ecriture');
+  const duree = num(req.body.duree, 'Durée après ouverture (jours)', { min: 1, max: 3650 });
+  const ouvertLe = req.body.ouvertLe ? dateEtiquette(req.body.ouvertLe).dateLimiteFin : new Date(new Date().toISOString().slice(0, 10));
+  const q = quantiteValide(req.body.quantite ?? s.quantite, uniteValide(s.unite), s.quantite);
+  const maj = appliquerOuverture(s, ouvertLe, duree);
+  let id = s._id;
+  if (q === arrondi(s.quantite)) {
+    await col('stock').updateOne({ _id: s._id }, { $set: maj });
+  } else {
+    const r = await col('stock').findOneAndUpdate({ _id: s._id, quantite: { $gt: q } }, { $inc: { quantite: -q } }, { returnDocument: 'after' });
+    if (!r) throw new HttpError(409, 'Quantité insuffisante en stock');
+    if (arrondi(r.quantite) !== r.quantite) await col('stock').updateOne({ _id: s._id }, { $set: { quantite: arrondi(r.quantite) } });
+    const { _id, ...copie } = s;
+    id = (await col('stock').insertOne({ ...copie, ...maj, quantite: q })).insertedId;
+  }
+  await mouvement({ type: 'ouverture', stockId: id, produitId: s.produitId, produitNom: s.produitNom, equipementId: s.equipementId, de: s.emplacementId, quantite: q, userId: req.userId });
+  res.json({ ok: true, stockId: id, dateLimite: maj.dateLimite || s.dateLimite, dateLimiteFin: maj.dateLimiteFin });
 }));
 
 // Déplacement vers un autre emplacement (ou un autre équipement si droits d'écriture sur les deux)
@@ -149,14 +198,15 @@ router.post('/:id/deplacer', wrap(async (req, res) => {
   const { equip: cible } = await equipementAvecDroit(versEquipId, req.userId, 'ecriture');
   const versEmp = oid(req.body.emplacementId);
   if (!empExiste(cible, versEmp)) throw new HttpError(400, 'Emplacement inconnu dans l\'équipement cible');
-  const q = num(req.body.quantite ?? s.quantite, 'Quantité', { min: 1, max: s.quantite });
+  const q = quantiteValide(req.body.quantite ?? s.quantite, uniteValide(s.unite), s.quantite);
   if (s.equipementId && versEquipId.equals(s.equipementId) && s.emplacementId && versEmp.equals(s.emplacementId)) throw new HttpError(400, 'Déjà à cet emplacement');
   let nouveauId = s._id;
-  if (q === s.quantite) {
+  if (q === arrondi(s.quantite)) {
     await col('stock').updateOne({ _id: s._id }, { $set: { equipementId: versEquipId, emplacementId: versEmp } });
   } else {
-    const r = await col('stock').findOneAndUpdate({ _id: s._id, quantite: { $gte: q + 1 } }, { $inc: { quantite: -q } });
+    const r = await col('stock').findOneAndUpdate({ _id: s._id, quantite: { $gt: q } }, { $inc: { quantite: -q } }, { returnDocument: 'after' });
     if (!r) throw new HttpError(409, 'Quantité insuffisante en stock');
+    if (arrondi(r.quantite) !== r.quantite) await col('stock').updateOne({ _id: s._id }, { $set: { quantite: arrondi(r.quantite) } });
     const { _id, ...copie } = s;
     const ins = await col('stock').insertOne({ ...copie, quantite: q, equipementId: versEquipId, emplacementId: versEmp });
     nouveauId = ins.insertedId;

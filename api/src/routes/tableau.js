@@ -5,6 +5,7 @@
 const router = require('express').Router();
 const { col } = require('../db');
 const { HttpError, oid, str, wrap } = require('../util');
+const { zoneDe, etatTemperature, SEUILS_TEMP } = require('../regles');
 
 const JOUR = 86400000;
 const SEUIL_JOURS = 14;     // sous 14 jours de réserve estimée : « stock bas »
@@ -40,7 +41,7 @@ function estimerStockBas(qteParProduit, consos, observationJours, seuil = SEUIL_
 }
 
 async function perimetre(userId) {
-  const equips = await col('equipements').find({ $or: [{ ownerId: userId }, { 'partages.userId': userId }] }, { projection: { _id: 1, nom: 1, type: 1 } }).toArray();
+  const equips = await col('equipements').find({ $or: [{ ownerId: userId }, { 'partages.userId': userId }] }, { projection: { _id: 1, nom: 1, type: 1, emplacements: 1 } }).toArray();
   const ids = equips.map((e) => e._id);
   return { equips, accesStock: { $or: [{ equipementId: { $in: ids } }, { equipementId: null, creePar: userId }] },
     accesMvt: { $or: [{ equipementId: { $in: ids } }, { equipementId: null, userId }] } };
@@ -101,8 +102,21 @@ router.get('/', wrap(async (req, res) => {
   const deja = new Set(manuel.filter((c) => !c.fait).map((c) => c.nom.toLowerCase()));
   const suggestions = stockBas.filter((b) => !deja.has(b.nom.toLowerCase())).map((b) => ({ nom: b.nom, etat: b.etat, imageUrl: b.imageUrl }));
 
+  // Températures : dernier relevé par équipement et par zone de froid (frigo ≤ 4 °C, congélateur ≤ -18 °C) ; « ancien » au-delà de 7 jours
+  const temperatures = [];
+  for (const e of equips) {
+    const zones = new Set((e.emplacements || []).length ? e.emplacements.map((m) => zoneDe(e, m)) : [zoneDe(e, null)]);
+    for (const z of zones) {
+      if (SEUILS_TEMP[z] === undefined) continue;
+      const r = await col('releves').find({ equipementId: e._id, zone: z }).sort({ date: -1 }).limit(1).toArray();
+      const x = r[0];
+      const etat = !x ? 'aucun' : etatTemperature(z, x.tempC) === 'hors' ? 'hors' : (now - new Date(x.date).getTime() > 7 * JOUR ? 'ancien' : 'ok');
+      temperatures.push({ equipementId: e._id, equipementNom: e.nom, zone: z, seuil: SEUILS_TEMP[z], tempC: x ? x.tempC : null, date: x ? x.date : null, etat });
+    }
+  }
+
   res.json({
-    equipements: equips.map((e) => ({ _id: e._id, nom: e.nom, type: e.type })),
+    equipements: equips.map((e) => ({ _id: e._id, nom: e.nom, type: e.type })), temperatures,
     alertes, stockBas, suivis: sb.suivis.length, observationJours: observation,
     nutri, familles, totalUnites: lignes.reduce((s, l) => s + l.quantite, 0), idees, courses: { manuel, suggestions },
   });

@@ -26,6 +26,7 @@ function createApp() {
   app.use('/api/stock', require('./routes/stock'));
   app.use('/api/tableau', require('./routes/tableau'));
   app.use('/api/rappels', require('./routes/rappels'));
+  app.use('/api/releves', require('./routes/releves'));
 
   app.use('/api', (req, res) => res.status(404).json({ erreur: 'Introuvable' }));
   // eslint-disable-next-line no-unused-vars

@@ -19,6 +19,7 @@
     VF.$('#nav [data-o=alertes]').onclick = VF.ecranAlertes;
     VF.$('#nav [data-o=chercher]').onclick = VF.ecranRecherche;
     VF.$('#btn-menu').onclick = function () { const m = VF.$('#menu'); m.hidden = !m.hidden; };
+    VF.$('#btn-foyers').onclick = function () { VF.$('#menu').hidden = true; VF.ecranFoyers(); };
     VF.$('#btn-deco').onclick = VF.deconnexion;
     VF.$('#version').textContent = 'version ' + VF.VERSION;
     VF.demarrer();

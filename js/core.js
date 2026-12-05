@@ -63,11 +63,23 @@ VF.etatDate = function (s, jours) {
   if (fin < now + (jours || 30) * 86400000) return 'bientot';
   return 'ok';
 };
-VF.TYPES = { congelateur_bac: 'Congélateur bac', congelateur_armoire: 'Congélateur armoire', combo: 'Combiné', cellier: 'Cellier', frigo: 'Frigo', autre: 'Autre' };
+VF.TYPES = { congelateur_bac: 'Congélateur bac', congelateur_armoire: 'Congélateur armoire', combo: 'Combiné', cellier: 'Cellier (sec)', cave: 'Cave à vin', frigo: 'Frigo', autre: 'Autre' };
 
 // Pastille de date d'une ligne de stock (« date à compléter » si manquante)
 VF.pastille = function (s) {
   const et = VF.etatDate(s);
   if (et === 'manquant') return '<span class="pastille manquant">⚠ date à compléter</span>' + (s.note ? ' <span class="aide">' + VF.esc(s.note) + '</span>' : '');
   return '<span class="pastille ' + et + '">' + VF.esc(s.typeDate) + ' ' + VF.esc(VF.dateTxt(s.dateLimite)) + '</span>' + (s.note ? ' <span class="aide">' + VF.esc(s.note) + '</span>' : '');
+};
+
+// Zones de conservation et quantités avec unité
+VF.ZONES = { negatif: '❄ Froid négatif', positif: '🧊 Froid positif', sec: '📦 Sec' };
+VF.zoneIcone = function (z) { return z === 'negatif' ? '❄ ' : z === 'positif' ? '🧊 ' : z === 'sec' ? '📦 ' : ''; };
+VF.qteTxt = function (s) { return VF.esc(s.quantite) + (s.unite && s.unite !== 'u' ? ' ' + VF.esc(s.unite) : ''); };
+VF.detailsTxt = function (s) {
+  const t = [];
+  if (s.ouvertLe) t.push('ouvert le ' + VF.dateTxt(String(s.ouvertLe).slice(0, 10)));
+  if (s.maisonFait) t.push('fait maison');
+  if (s.details) { if (s.details.millesime) t.push(s.details.millesime); if (s.details.appellation) t.push(s.details.appellation); if (s.details.gardeJusqua) t.push('garde jusqu\'en ' + s.details.gardeJusqua); }
+  return t.length ? '<br><span class="aide">' + t.map(VF.esc).join(' · ') + '</span>' : '';
 };

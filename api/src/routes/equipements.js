@@ -6,17 +6,22 @@ const { ObjectId } = require('mongodb');
 const { col } = require('../db');
 const { droitSur, equipementAvecDroit } = require('../access');
 const { HttpError, oid, str, wrap } = require('../util');
+const { ZONES, zoneDe } = require('../regles');
 
-const TYPES = ['congelateur_bac', 'congelateur_armoire', 'combo', 'cellier', 'frigo', 'autre'];
+const TYPES = ['congelateur_bac', 'congelateur_armoire', 'combo', 'cellier', 'cave', 'frigo', 'autre'];
 const vue = (e, userId) => ({
   _id: e._id, nom: e.nom, type: e.type, foyerId: e.foyerId || null,
-  emplacements: e.emplacements || [], droit: droitSur(e, userId),
+  emplacements: (e.emplacements || []).map((m) => ({ ...m, zone: zoneDe(e, m) })), droit: droitSur(e, userId),
   partages: e.ownerId.equals(userId) ? (e.partages || []) : undefined,
 });
 
 router.get('/', wrap(async (req, res) => {
   const liste = await col('equipements').find({ $or: [{ ownerId: req.userId }, { 'partages.userId': req.userId }] }).sort({ nom: 1 }).toArray();
-  res.json(liste.map((e) => vue(e, req.userId)));
+  // Nom du lieu (même pour un équipement partagé par quelqu'un d'autre : seul le nom du lieu est communiqué, jamais les membres du foyer)
+  const ids = [...new Set(liste.map((e) => e.foyerId).filter(Boolean).map(String))].map((i) => new ObjectId(i));
+  const foyers = ids.length ? await col('foyers').find({ _id: { $in: ids } }, { projection: { lieu: 1 } }).toArray() : [];
+  const lieu = {}; foyers.forEach((f) => { lieu[String(f._id)] = f.lieu; });
+  res.json(liste.map((e) => ({ ...vue(e, req.userId), lieu: e.foyerId ? lieu[String(e.foyerId)] || null : null })));
 }));
 
 router.post('/', wrap(async (req, res) => {
@@ -54,14 +59,18 @@ router.delete('/:id', wrap(async (req, res) => {
 // --- Emplacements (écriture suffit pour en ajouter ; propriétaire pour renommer/supprimer)
 router.post('/:id/emplacements', wrap(async (req, res) => {
   const { equip } = await equipementAvecDroit(oid(req.params.id), req.userId, 'ecriture');
-  const emp = { id: new ObjectId(), nom: str(req.body.nom, 'Nom', 60), ordre: (equip.emplacements || []).length + 1 };
+  if (req.body.zone !== undefined && !ZONES.includes(req.body.zone)) throw new HttpError(400, 'Zone : ' + ZONES.join(', '));
+  const emp = { id: new ObjectId(), nom: str(req.body.nom, 'Nom', 60), ordre: (equip.emplacements || []).length + 1, zone: req.body.zone || zoneDe(equip, null) };
   await col('equipements').updateOne({ _id: equip._id }, { $push: { emplacements: emp } });
   res.status(201).json(emp);
 }));
 router.patch('/:id/emplacements/:empId', wrap(async (req, res) => {
   const { equip } = await equipementAvecDroit(oid(req.params.id), req.userId, 'proprietaire');
-  const nom = str(req.body.nom, 'Nom', 60);
-  const r = await col('equipements').updateOne({ _id: equip._id, 'emplacements.id': oid(req.params.empId) }, { $set: { 'emplacements.$.nom': nom } });
+  const maj = {};
+  if (req.body.nom !== undefined) maj['emplacements.$.nom'] = str(req.body.nom, 'Nom', 60);
+  if (req.body.zone !== undefined) { if (!ZONES.includes(req.body.zone)) throw new HttpError(400, 'Zone : ' + ZONES.join(', ')); maj['emplacements.$.zone'] = req.body.zone; }
+  if (!Object.keys(maj).length) throw new HttpError(400, 'Rien à modifier');
+  const r = await col('equipements').updateOne({ _id: equip._id, 'emplacements.id': oid(req.params.empId) }, { $set: maj });
   if (!r.matchedCount) throw new HttpError(404, 'Emplacement introuvable');
   res.json({ ok: true });
 }));

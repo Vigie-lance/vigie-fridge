@@ -46,6 +46,18 @@
       // 1 bis. Rappels de produits (chargés ensuite : la requête vers RappelConso peut prendre quelques secondes)
       h += '<div class="carte" id="c-rappels"><h2>🚨 Rappels de produits</h2><p class="aide">Contrôle sur RappelConso en cours…</p></div>';
 
+      // 1 ter. Températures (chaîne du froid)
+      const tp = d.temperatures || [];
+      if (tp.length) {
+        const aucun = tp.every(function (t) { return t.etat === 'aucun'; });
+        h += '<div class="carte"><h2>🌡 Températures</h2>' + (aucun ? '<p class="aide">Aucun relevé. Ouvre un congélateur ou un frigo puis « Relever la température » : l\'appli te prévient si c\'est hors norme.</p>'
+          : tp.map(function (t) {
+            const txt = t.etat === 'aucun' ? 'pas de relevé' : E(t.tempC) + ' °C · ' + E(new Date(t.date).toLocaleDateString('fr-FR')) + (t.etat === 'ancien' ? ' · relevé ancien' : '');
+            return '<div class="ligne"><div>' + VF.zoneIcone(t.zone) + '<strong>' + E(t.equipementNom) + '</strong><br><span class="aide">' + txt + ' (limite ' + E(t.seuil) + ' °C)</span></div>' +
+              (t.etat === 'hors' ? '<span class="pastille rouge">Hors norme</span>' : t.etat === 'ok' ? '<span class="pastille">OK</span>' : t.etat === 'ancien' ? '<span class="pastille bientot">À refaire</span>' : '') + '</div>';
+          }).join('')) + '</div>';
+      }
+
       // 2. Stock bas
       h += '<div class="carte"><h2>📉 Stock bas</h2>';
       if (d.stockBas.length) {
