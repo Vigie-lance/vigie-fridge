@@ -23,7 +23,7 @@
   VF.chercherOFF = async function (code) {
     try {
       const r = await fetch('https://world.openfoodfacts.org/api/v2/product/' + encodeURIComponent(code) +
-        '.json?fields=product_name,product_name_fr,brands,quantity,image_front_small_url,categories');
+        '.json?fields=product_name,product_name_fr,brands,quantity,image_front_small_url,categories,nutrition_grades');
       if (!r.ok) return null;
       const j = await r.json();
       if (j.status !== 1 || !j.product) return null;
@@ -31,7 +31,8 @@
       const nom = p.product_name_fr || p.product_name;
       if (!nom) return null;
       return { nom: nom, marque: (p.brands || '').split(',')[0].trim(), conditionnement: p.quantity || '',
-        imageUrl: p.image_front_small_url || '', categorie: (p.categories || '').split(',')[0].trim() };
+        imageUrl: p.image_front_small_url || '', categorie: (p.categories || '').split(',')[0].trim(),
+        nutriscore: /^[a-e]$/.test(p.nutrition_grades || '') ? p.nutrition_grades.toUpperCase() : '' };
     } catch (e) { return null; }
   };
 })();

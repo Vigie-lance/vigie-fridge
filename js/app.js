@@ -9,10 +9,11 @@
   };
   VF.demarrer = function () {
     VF.$('#menu').hidden = true;
-    if (VF.jeton()) VF.ecranEquipements();
+    if (VF.jeton()) VF.ecranAccueil();
     else { VF.onglet(''); VF.ecranAuth('connexion'); }
   };
   document.addEventListener('DOMContentLoaded', function () {
+    VF.$('#nav [data-o=accueil]').onclick = VF.ecranAccueil;
     VF.$('#nav [data-o=equip]').onclick = VF.ecranEquipements;
     VF.$('#nav [data-o=aranger]').onclick = VF.ecranARanger;
     VF.$('#nav [data-o=alertes]').onclick = VF.ecranAlertes;

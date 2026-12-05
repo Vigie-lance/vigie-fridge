@@ -19,6 +19,13 @@ const ok = (nom, fn) => Promise.resolve().then(fn).then(() => { n++; console.log
   await ok('date texte refusée', () => assert.throws(() => dateEtiquette('05/2029'), HttpError));
   await ok('identifiant invalide refusé', () => assert.throws(() => oid('abc'), HttpError));
 
+  const { famille, estimerStockBas } = require('../src/routes/tableau');
+  await ok('famille : poulet -> viandes, sarladaise -> féculents', () => { assert.equal(famille('Filets de poulet surgelés'), 'viandes'); assert.equal(famille('Pommes de terre à la sarladaise'), 'feculents'); assert.equal(famille('Noix de Saint-Jacques 20/30'), 'poissons'); assert.equal(famille('Glace vanille'), 'desserts'); assert.equal(famille('Truc'), 'autres'); });
+  await ok('stock bas : moins de 2 sorties = pas suivi', () => assert.equal(estimerStockBas({ a: 5 }, { a: { nom: 'A', total: 1, sorties: 1 } }, 30).suivis.length, 0));
+  await ok('stock bas : rythme 1/jour, reste 3 -> bas ; reste 0 -> épuisé ; reste 40 -> ok', () => {
+    const r = estimerStockBas({ a: 3, b: 0, c: 40 }, { a: { nom: 'A', total: 30, sorties: 5 }, b: { nom: 'B', total: 30, sorties: 5 }, c: { nom: 'C', total: 30, sorties: 5 } }, 30);
+    assert.equal(r.suivis.length, 3); assert.deepEqual(r.bas.map((x) => x.nom + ':' + x.etat), ['B:epuise', 'A:bas']); });
+
   const srv = createApp().listen(0);
   const base = 'http://127.0.0.1:' + srv.address().port;
   const appel = async (m, p, corps, token) => {

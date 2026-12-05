@@ -8,6 +8,14 @@ const { HttpError, oid, str, num, dateEtiquette, wrap } = require('../util');
 
 const TYPES_DATE = ['DLC', 'DDM'];
 const empExiste = (equip, empId) => (equip.emplacements || []).some((e) => e.id.equals(empId));
+// Ajoute la vignette du produit (imageUrl du catalogue) à chaque ligne de stock
+async function avecImages(liste) {
+  const ids = [...new Set(liste.map((l) => String(l.produitId)))].filter((x) => x && x !== 'undefined');
+  if (!ids.length) return liste;
+  const prods = await col('produits').find({ _id: { $in: ids.map((i) => oid(i)) } }, { projection: { imageUrl: 1 } }).toArray();
+  const img = {}; prods.forEach((x) => { img[String(x._id)] = x.imageUrl || ''; });
+  return liste.map((l) => ({ ...l, imageUrl: img[String(l.produitId)] || '' }));
+}
 const mouvement = (m) => col('mouvements').insertOne({ ...m, date: new Date() });
 
 // Entrée en stock
@@ -47,13 +55,13 @@ router.post('/', wrap(async (req, res) => {
 
 // Produits « à ranger » de l'utilisateur (sans équipement)
 router.get('/a-ranger', wrap(async (req, res) => {
-  res.json(await col('stock').find({ equipementId: null, creePar: req.userId }).sort({ dateLimiteFin: 1 }).toArray());
+  res.json(await avecImages(await col('stock').find({ equipementId: null, creePar: req.userId }).sort({ dateLimiteFin: 1 }).toArray()));
 }));
 
 // Contenu d'un équipement
 router.get('/equipement/:id', wrap(async (req, res) => {
   const { equip } = await equipementAvecDroit(oid(req.params.id), req.userId, 'lecture');
-  res.json(await col('stock').find({ equipementId: equip._id }).sort({ dateLimiteFin: 1 }).toArray());
+  res.json(await avecImages(await col('stock').find({ equipementId: equip._id }).sort({ dateLimiteFin: 1 }).toArray()));
 }));
 
 // Produits dont la date approche (ou dépassée), sur tous les équipements accessibles
@@ -66,7 +74,7 @@ router.get('/bientot', wrap(async (req, res) => {
     { $or: [{ dateLimiteFin: { $lte: limite } }, { infoManquante: true }] },
   ] }).sort({ dateLimiteFin: 1 }).toArray();
   const now = new Date();
-  res.json(liste.map((s) => (s.infoManquante
+  res.json((await avecImages(liste)).map((s) => (s.infoManquante
     ? { ...s, depasse: false, niveau: 'manquante' }
     : { ...s, depasse: s.dateLimiteFin < now, niveau: s.dateLimiteFin < now ? (s.typeDate === 'DLC' ? 'rouge' : 'orange') : 'bientot' })));
 }));
@@ -102,7 +110,7 @@ router.get('/recherche', wrap(async (req, res) => {
     const em = e && (e.emplacements || []).find((m) => st.emplacementId && m.id.equals(st.emplacementId));
     return { equipementNom: e ? e.nom : null, emplacementNom: em ? em.nom : null };
   };
-  res.json(liste.map((st) => ({ ...st, ...lieu(st) })));
+  res.json((await avecImages(liste)).map((st) => ({ ...st, ...lieu(st) })));
 }));
 
 // Compléter / corriger une ligne (date manquante, lot, prix, note)
@@ -153,14 +161,14 @@ router.post('/:id/deplacer', wrap(async (req, res) => {
     const ins = await col('stock').insertOne({ ...copie, quantite: q, equipementId: versEquipId, emplacementId: versEmp });
     nouveauId = ins.insertedId;
   }
-  await mouvement({ type: s.equipementId ? 'deplacement' : 'rangement', stockId: nouveauId, produitId: s.produitId, produitNom: s.produitNom, equipementId: versEquipId, de: s.emplacementId, vers: versEmp, quantite: q, userId: req.userId });
+  await mouvement({ type: !s.equipementId ? 'rangement' : (versEquipId.equals(s.equipementId) ? 'deplacement' : 'transfert'), deEquipementId: s.equipementId || null, stockId: nouveauId, produitId: s.produitId, produitNom: s.produitNom, equipementId: versEquipId, de: s.emplacementId, vers: versEmp, quantite: q, userId: req.userId });
   res.json({ ok: true, stockId: nouveauId });
 }));
 
 // Historique d'un équipement
 router.get('/historique/:equipementId', wrap(async (req, res) => {
   const { equip } = await equipementAvecDroit(oid(req.params.equipementId), req.userId, 'lecture');
-  const filtre = { equipementId: equip._id };
+  const filtre = { $or: [{ equipementId: equip._id }, { deEquipementId: equip._id }] };
   if (req.query.type) filtre.type = str(req.query.type, 'Type', 20);
   res.json(await col('mouvements').find(filtre).sort({ date: -1 }).limit(200).toArray());
 }));

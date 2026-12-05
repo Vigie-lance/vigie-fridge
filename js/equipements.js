@@ -9,7 +9,7 @@
     VF.arreterScan(); VF.onglet('equip'); VF.attente('Connexion au serveur…');
     try {
       const r = await Promise.all([VF.api('GET', '/api/equipements'), VF.api('GET', '/api/stock/bientot?jours=30'), VF.api('GET', '/api/foyers')]);
-      VF.equips = r[0]; const alertes = r[1]; const lieux = {}; r[2].forEach(function (f) { lieux[f._id] = f.lieu; });
+      VF.equips = r[0]; const alertes = r[1]; const lieux = VF.lieux = {}; r[2].forEach(function (f) { lieux[f._id] = f.lieu; });
       let h = '';
       if (alertes.length) h += '<div class="bandeau" id="go-alertes">⚠ ' + alertes.length + ' produit' + (alertes.length > 1 ? 's' : '') + ' à surveiller (date proche ou dépassée) →</div>';
       if (!VF.equips.length) h += '<div class="carte"><p>Aucun équipement pour l\'instant. Crée ton premier congélateur ou cellier.</p></div>';
@@ -54,7 +54,7 @@
         if (!lignes.length) h += '<p class="aide">Vide</p>';
         lignes.forEach(function (s) {
           const et = VF.etatDate(s);
-          h += '<div class="ligne"><div><strong>' + E(s.produitNom) + '</strong> × ' + E(s.quantite) +
+          h += '<div class="ligne"><div>' + VF.mini(s) + '<strong>' + E(s.produitNom) + '</strong> × ' + E(s.quantite) +
             '<br>' + VF.pastille(s) + (s.numLot ? ' <span class="aide">lot ' + E(s.numLot) + '</span>' : '') + '</div>' +
             (peutEcrire ? '<div class="actions">' + (s.infoManquante ? '<button data-a="comp" data-id="' + E(s._id) + '">Compléter</button>' : '') + '<button data-a="conso" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Sortir</button><button data-a="dep" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Déplacer</button></div>' : '') + '</div>';
         });

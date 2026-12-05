@@ -3,6 +3,8 @@
 (function () {
   'use strict';
   const E = VF.esc;
+  // Petite vignette du produit (photo Open Food Facts) devant le nom
+  VF.mini = function (s) { return s.imageUrl ? '<img class="mini" loading="lazy" src="' + E(s.imageUrl) + '" alt="">' : ''; };
 
   // ---- Ajout : étape 1 = code-barres
   VF.ecranAjout = function (equip) {
@@ -55,7 +57,7 @@
         let produitId = prod._id;
         if (!produitId) {
           const p = await VF.api('POST', '/api/produits', { nom: f.nom.value, marque: f.marque.value, codeBarres: code || undefined,
-            conditionnement: prod.conditionnement, categorie: prod.categorie, imageUrl: prod.imageUrl, source: source === 'openfoodfacts' ? 'openfoodfacts' : 'manuel' });
+            conditionnement: prod.conditionnement, categorie: prod.categorie, imageUrl: prod.imageUrl, nutriscore: prod.nutriscore, source: source === 'openfoodfacts' ? 'openfoodfacts' : 'manuel' });
           produitId = p._id;
         }
         await VF.api('POST', '/api/stock', { equipementId: equip ? equip._id : undefined, emplacementId: equip ? f.emp.value : undefined, produitId: produitId, quantite: +f.qte.value,
@@ -76,15 +78,28 @@
     catch (e) { VF.toast(e.message, true); }
   };
 
-  // ---- Déplacement vers un autre emplacement du même équipement
+  // ---- Déplacement : autre emplacement, autre équipement, ou autre lieu (ex. Le Moustoir -> Bannalec)
   VF.deplacer = function (id, max, equip) {
-    const emps = equip.emplacements || [];
-    VF.ecran('<form class="carte" id="f-dep"><label>Vers l\'emplacement<select name="emp">' + emps.map(function (e) { return '<option value="' + E(e.id) + '">' + E(e.nom) + '</option>'; }).join('') + '</select></label>' +
+    const eq = VF.equips.filter(function (q) { return q.droit !== 'lecture' && (q.emplacements || []).length; });
+    const lieu = function (q) { return (VF.lieux && VF.lieux[q.foyerId]) || ''; };
+    const nomEq = function (q) { return q.nom + (lieu(q) ? ' (' + lieu(q) + ')' : ''); };
+    function emps(i) { return eq[i].emplacements.map(function (e) { return '<option value="' + E(e.id) + '">' + E(e.nom) + '</option>'; }).join(''); }
+    const i0 = Math.max(0, eq.findIndex(function (q) { return q._id === equip._id; }));
+    VF.ecran('<form class="carte" id="f-dep"><label>Vers l\'équipement<select name="eq">' + eq.map(function (q, i) { return '<option value="' + i + '"' + (i === i0 ? ' selected' : '') + '>' + E(nomEq(q)) + '</option>'; }).join('') + '</select></label>' +
+      '<label>Vers l\'emplacement<select name="emp">' + emps(i0) + '</select></label>' +
+      '<p class="aide" id="alerte-lieu" hidden>🚗 Changement de lieu : garde la chaîne du froid pendant le trajet (glacière).</p>' +
       (max > 1 ? '<label>Quantité à déplacer (max ' + max + ')<input name="qte" type="number" min="1" max="' + max + '" value="' + max + '"></label>' : '') +
       '<button class="principal" type="submit">Déplacer</button></form>', 'Déplacer', function () { VF.ecranEquipement(equip._id); });
-    VF.$('#f-dep').onsubmit = async function (ev) {
+    const f = VF.$('#f-dep');
+    f.eq.onchange = function () {
+      const q = eq[+f.eq.value]; f.emp.innerHTML = emps(+f.eq.value);
+      VF.$('#alerte-lieu').hidden = !(q.foyerId && equip.foyerId && q.foyerId !== equip.foyerId);
+    };
+    f.onsubmit = async function (ev) {
       ev.preventDefault();
-      try { await VF.api('POST', '/api/stock/' + id + '/deplacer', { emplacementId: ev.target.emp.value, quantite: ev.target.qte ? +ev.target.qte.value : max }); VF.toast('Déplacé'); VF.ecranEquipement(equip._id); }
+      const cible = eq[+f.eq.value];
+      try { await VF.api('POST', '/api/stock/' + id + '/deplacer', { equipementId: cible._id, emplacementId: f.emp.value, quantite: f.qte ? +f.qte.value : max });
+        VF.toast('Déplacé ✔' + (cible._id !== equip._id ? ' vers ' + cible.nom : '')); VF.ecranEquipement(equip._id); }
       catch (e) { VF.toast(e.message, true); }
     };
   };
@@ -99,7 +114,7 @@
       if (!l.length) h += '<div class="carte"><p>Rien à ranger. 👍</p></div>';
       l.forEach(function (s) {
         const et = VF.etatDate(s);
-        h += '<div class="carte"><div class="ligne"><div><strong>' + E(s.produitNom) + '</strong> × ' + E(s.quantite) +
+        h += '<div class="carte"><div class="ligne"><div>' + VF.mini(s) + '<strong>' + E(s.produitNom) + '</strong> × ' + E(s.quantite) +
           '<br>' + VF.pastille(s) + (s.numLot ? ' <span class="aide">lot ' + E(s.numLot) + '</span>' : '') + '</div>' +
           '<div class="actions">' + (s.infoManquante ? '<button data-a="c" data-id="' + E(s._id) + '">Compléter</button>' : '') + '<button data-a="r" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Ranger</button><button data-a="s" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Sortir</button></div></div></div>';
       });
@@ -163,7 +178,7 @@
         if (!l.length) { zone.innerHTML = '<div class="carte"><p>Aucun produit trouvé dans ton stock.</p></div>'; return; }
         zone.innerHTML = '<p class="aide">' + l.length + ' résultat' + (l.length > 1 ? 's' : '') + '</p>' + l.map(function (s) {
           const ou = s.equipementNom ? E(s.equipementNom) + (s.emplacementNom ? ' › ' + E(s.emplacementNom) : '') : 'À ranger (pas encore placé)';
-          return '<button class="carte lien" data-id="' + E(s.equipementId || '') + '"><strong>' + E(s.produitNom) + '</strong> × ' + E(s.quantite) +
+          return '<button class="carte lien" data-id="' + E(s.equipementId || '') + '">' + VF.mini(s) + '<strong>' + E(s.produitNom) + '</strong> × ' + E(s.quantite) +
             '<br>' + VF.pastille(s) + (s.numLot ? ' <span class="aide">lot ' + E(s.numLot) + '</span>' : ' <span class="aide">lot inconnu</span>') +
             '<br><span class="aide">📍 ' + ou + '</span></button>';
         }).join('');
@@ -181,7 +196,7 @@
       let h = l.length ? '' : '<div class="carte"><p>Rien à signaler : aucune date dans les 30 jours. 👍</p></div>';
       l.forEach(function (s) {
         const et = VF.etatDate(s);
-        h += '<button class="carte lien" data-id="' + E(s.equipementId || '') + '"><strong>' + E(s.produitNom) + '</strong> × ' + E(s.quantite) +
+        h += '<button class="carte lien" data-id="' + E(s.equipementId || '') + '">' + VF.mini(s) + '<strong>' + E(s.produitNom) + '</strong> × ' + E(s.quantite) +
           '<br>' + (et === 'manquant' ? VF.pastille(s) : '<span class="pastille ' + et + '">' + E(s.typeDate) + ' ' + E(VF.dateTxt(s.dateLimite)) + (et === 'rouge' ? ' — DÉPASSÉE, ne pas consommer' : et === 'orange' ? ' — dépassée (à juger)' : '') + '</span>') +
           '<br><span class="aide">' + E(s.equipementId ? (noms[s.equipementId] || '') : 'À ranger') + '</span></button>';
       });

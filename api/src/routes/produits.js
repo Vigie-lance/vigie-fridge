@@ -13,6 +13,7 @@ const champs = (b) => ({
   categorie: str(b.categorie, 'Catégorie', 80, false),
   conditionnement: str(b.conditionnement, 'Conditionnement', 60, false),
   imageUrl: str(b.imageUrl, 'Image', 500, false),
+  nutriscore: /^[A-Ea-e]$/.test(b.nutriscore || '') ? String(b.nutriscore).toUpperCase() : undefined,
 });
 const echapper = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
