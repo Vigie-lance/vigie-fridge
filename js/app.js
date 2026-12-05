@@ -16,6 +16,7 @@
     VF.$('#nav [data-o=equip]').onclick = VF.ecranEquipements;
     VF.$('#nav [data-o=aranger]').onclick = VF.ecranARanger;
     VF.$('#nav [data-o=alertes]').onclick = VF.ecranAlertes;
+    VF.$('#nav [data-o=chercher]').onclick = VF.ecranRecherche;
     VF.$('#btn-menu').onclick = function () { const m = VF.$('#menu'); m.hidden = !m.hidden; };
     VF.$('#btn-deco').onclick = VF.deconnexion;
     VF.$('#version').textContent = 'version ' + VF.VERSION;

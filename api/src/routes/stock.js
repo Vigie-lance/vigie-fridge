@@ -82,6 +82,29 @@ async function chargerStock(id, userId, minimum) {
   return { s, equip };
 }
 
+// Recherche (rappel produit) : par numéro de lot, nom ou code-barres, sur tout ce que l'utilisateur peut voir
+const echap = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+router.get('/recherche', wrap(async (req, res) => {
+  const q = str(req.query.q, 'Recherche', 60);
+  if (q.length < 2) throw new HttpError(400, 'Saisis au moins 2 caractères');
+  const motif = echap(q.trim()).replace(/\s+/g, '\\s*');
+  const equips = await col('equipements').find({ $or: [{ ownerId: req.userId }, { 'partages.userId': req.userId }] }).toArray();
+  const prods = /^\d{8,14}$/.test(q) ? await col('produits').find({ codeBarres: q }, { projection: { _id: 1 } }).toArray() : [];
+  const crit = [{ numLot: { $regex: motif, $options: 'i' } }, { produitNom: { $regex: motif, $options: 'i' } }];
+  if (prods.length) crit.push({ produitId: { $in: prods.map((p) => p._id) } });
+  const liste = await col('stock').find({ $and: [
+    { $or: [{ equipementId: { $in: equips.map((e) => e._id) } }, { equipementId: null, creePar: req.userId }] },
+    { $or: crit },
+  ] }).sort({ produitNom: 1 }).limit(100).toArray();
+  const lieu = (st) => {
+    if (!st.equipementId) return { equipementNom: null, emplacementNom: null };
+    const e = equips.find((x) => x._id.equals(st.equipementId));
+    const em = e && (e.emplacements || []).find((m) => st.emplacementId && m.id.equals(st.emplacementId));
+    return { equipementNom: e ? e.nom : null, emplacementNom: em ? em.nom : null };
+  };
+  res.json(liste.map((st) => ({ ...st, ...lieu(st) })));
+}));
+
 // Compléter / corriger une ligne (date manquante, lot, prix, note)
 router.patch('/:id', wrap(async (req, res) => {
   const { s } = await chargerStock(oid(req.params.id), req.userId, 'ecriture');

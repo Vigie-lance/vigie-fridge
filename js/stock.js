@@ -148,6 +148,30 @@
     };
   };
 
+  // ---- Recherche (rappel produit) par numéro de lot, nom ou code-barres
+  VF.ecranRecherche = function () {
+    VF.arreterScan(); VF.onglet('chercher');
+    VF.ecran('<form class="carte" id="f-q"><label>Numéro de lot, nom du produit ou code-barres<input name="q" required minlength="2" maxlength="60" autocomplete="off" placeholder="Ex. P278/26/07"></label>' +
+      '<button class="principal" type="submit">Rechercher</button>' +
+      '<p class="aide">Utile en cas de rappel de produit : tape le numéro de lot indiqué dans l\'alerte. Les rappels officiels : <a href="https://rappel.conso.gouv.fr" target="_blank" rel="noopener">rappel.conso.gouv.fr</a></p></form><div id="res"></div>', 'Rechercher');
+    const f = VF.$('#f-q');
+    f.onsubmit = async function (ev) {
+      ev.preventDefault();
+      const zone = VF.$('#res'); zone.innerHTML = '<p class="attente">Recherche…</p>';
+      try {
+        const l = await VF.api('GET', '/api/stock/recherche?q=' + encodeURIComponent(f.q.value.trim()));
+        if (!l.length) { zone.innerHTML = '<div class="carte"><p>Aucun produit trouvé dans ton stock.</p></div>'; return; }
+        zone.innerHTML = '<p class="aide">' + l.length + ' résultat' + (l.length > 1 ? 's' : '') + '</p>' + l.map(function (s) {
+          const ou = s.equipementNom ? E(s.equipementNom) + (s.emplacementNom ? ' › ' + E(s.emplacementNom) : '') : 'À ranger (pas encore placé)';
+          return '<button class="carte lien" data-id="' + E(s.equipementId || '') + '"><strong>' + E(s.produitNom) + '</strong> × ' + E(s.quantite) +
+            '<br>' + VF.pastille(s) + (s.numLot ? ' <span class="aide">lot ' + E(s.numLot) + '</span>' : ' <span class="aide">lot inconnu</span>') +
+            '<br><span class="aide">📍 ' + ou + '</span></button>';
+        }).join('');
+        document.querySelectorAll('#res button.lien').forEach(function (b) { b.onclick = function () { b.dataset.id ? VF.ecranEquipement(b.dataset.id) : VF.ecranARanger(); }; });
+      } catch (e) { zone.innerHTML = ''; VF.toast(e.message, true); }
+    };
+  };
+
   // ---- Alertes de dates
   VF.ecranAlertes = async function () {
     VF.arreterScan(); VF.onglet('alertes'); VF.attente();
