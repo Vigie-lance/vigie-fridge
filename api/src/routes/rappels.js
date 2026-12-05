@@ -44,14 +44,15 @@ const MOTS_GENERIQUES = new Set(['surgele', 'surgeles', 'surgelee', 'surgelees',
 const motsDistinctifs = (nom) => String(nom || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\([^)]*\)/g, ' ')
   .split(/[^a-z0-9]+/).filter((m) => m.length >= 5 && !MOTS_GENERIQUES.has(m) && !/^\d+$/.test(m));
 
-// Rapprochement par le nom (produits sans code-barres concordant) : toujours « à vérifier »
+// Rapprochement par le nom (produits sans code-barres concordant) : toujours « à vérifier », et prudent pour limiter les faux positifs.
+// Avec une marque connue : la marque doit figurer dans le rappel + 2 mots distinctifs. Sans marque : 3 mots distinctifs au moins, et au moins 75 % des mots du nom.
 function comparerNom(ligne, produit, rappel) {
   const texte = norm([rappel.marque_produit, rappel.modeles_ou_references, rappel.libelle].join(' '));
   const mots = motsDistinctifs(ligne.produitNom);
   const trouves = mots.filter((m) => texte.includes(m));
-  if (trouves.length < 2) return null;
   const marque = norm(produit && produit.marque);
-  if (marque && !texte.includes(marque)) return null;
+  if (marque) { if (!texte.includes(marque) || trouves.length < 2) return null; }
+  else if (trouves.length < 3 || trouves.length < 0.75 * mots.length) return null;
   return { niveau: 'verifier', raison: 'Nom proche (' + trouves.join(', ') + ') : à comparer avec l\'étiquette' };
 }
 

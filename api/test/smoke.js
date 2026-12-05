@@ -39,10 +39,13 @@ const ok = (nom, fn) => Promise.resolve().then(fn).then(() => { n++; console.log
     assert.equal(evaluer({ numLot: 'Q', dateLimiteFin: new Date('2027-01-01') }, prodA, r).niveau, 'rappel');
     assert.equal(evaluer({ numLot: 'Q', dateLimiteFin: new Date('2031-01-01') }, prodA, r), null); });
   await ok('rappels : lot décrit par une plage -> à vérifier', () => assert.equal(evaluer({ numLot: 'Q1', produitNom: 'A' }, prodA, rap('3760018883176$vendues entre le 25/11 et le 29/11$date limite de consommation$2026-11-27$')).niveau, 'verifier'));
-  await ok('rappels : par le nom, 2 mots distinctifs -> à vérifier ; 1 seul -> rien', () => {
+  await ok('rappels : par le nom, sans marque = 3 mots distinctifs ; 2 mots seulement ou marque absente -> rien', () => {
     const r = { numero_fiche: 'N', identification_produits: [], marque_produit: 'x', modeles_ou_references: 'cordons bleus de dinde panés', libelle: '' };
     assert.equal(evaluer({ produitNom: 'Cordons bleus de dinde' }, {}, r).niveau, 'verifier');
-    assert.equal(evaluer({ produitNom: 'Glace vanille' }, {}, r), null); });
+    assert.equal(evaluer({ produitNom: 'Glace vanille' }, {}, r), null);
+    assert.equal(evaluer({ produitNom: 'Noix de Saint-Jacques 20/30 surgelées' }, {}, { numero_fiche: 'S', identification_produits: [], marque_produit: 'sans marque', modeles_ou_references: 'coquilles st jacques', libelle: '' }), null);
+    assert.equal(evaluer({ produitNom: 'Cordons bleus de dinde' }, { marque: 'Autre' }, r), null);
+    assert.equal(evaluer({ produitNom: 'Cordons bleus de dinde' }, { marque: 'x' }, r).niveau, 'verifier'); });
 
   const srv = createApp().listen(0);
   const base = 'http://127.0.0.1:' + srv.address().port;

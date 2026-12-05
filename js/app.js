@@ -22,5 +22,7 @@
     VF.$('#btn-deco').onclick = VF.deconnexion;
     VF.$('#version').textContent = 'version ' + VF.VERSION;
     VF.demarrer();
+    // Installation sur l'écran d'accueil + ouverture sans réseau (service worker minimal)
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
   });
 })();
