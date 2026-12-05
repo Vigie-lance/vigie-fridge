@@ -12,6 +12,24 @@
     }).join('');
   }
 
+  // Bloc « Rappels de produits » : résultats du contrôle de ton stock sur RappelConso (données officielles)
+  VF.htmlRappels = function (r) {
+    let h = '<h2>🚨 Rappels de produits</h2>';
+    if (r.erreur) h += '<p class="aide">Contrôle incomplet : ' + E(r.erreur) + '.</p>';
+    if (!r.resultats.length) {
+      if (!r.erreur) h += '<p>Aucun rappel ne correspond à ton stock. ✅</p>';
+    } else h += r.resultats.map(function (x) {
+      const ou = x.equipementNom ? '📍 ' + E(x.equipementNom) : '📍 À ranger';
+      return '<div class="rappel ' + (x.niveau === 'rappel' ? 'rouge' : 'orange') + '"><strong>' + E(x.produitNom) + '</strong> × ' + E(x.quantite) + (x.numLot ? ' <span class="aide">lot ' + E(x.numLot) + '</span>' : '') +
+        '<br><span class="pastille ' + (x.niveau === 'rappel' ? 'rouge' : 'orange') + '">' + (x.niveau === 'rappel' ? 'RAPPEL : ne pas consommer' : 'À vérifier') + '</span> <span class="aide">' + E(x.raison) + '</span>' +
+        '<br><span class="aide">' + E(x.rappel.motif || '') + (x.rappel.risques ? ' — ' + E(x.rappel.risques) : '') + '</span>' +
+        (x.rappel.conduite ? '<br><span class="aide">Conduite à tenir : ' + E(String(x.rappel.conduite).replace(/\|/g, ', ')) + '</span>' : '') +
+        '<br><span class="aide">' + ou + '</span> · <a href="' + E(x.rappel.lien) + '" target="_blank" rel="noopener">Fiche officielle</a></div>';
+    }).join('');
+    h += '<p class="aide">Contrôle fait ' + E(new Date(r.verifieLe).toLocaleString('fr-FR')) + ' sur ' + E(r.produitsControles) + ' produit(s), d\'après RappelConso (DGCCRF). Cette vérification ne remplace pas ta vigilance : en cas de doute, consulte <a href="https://rappel.conso.gouv.fr" target="_blank" rel="noopener">rappel.conso.gouv.fr</a>.</p>';
+    return h;
+  };
+
   VF.ecranAccueil = async function () {
     VF.arreterScan(); VF.onglet('accueil'); VF.attente('Chargement du tableau de bord…');
     try {
@@ -24,6 +42,9 @@
         ? '<p>' + (a.depassees ? '<span class="pastille rouge">' + a.depassees + ' date dépassée</span> ' : '') + (a.bientot ? '<span class="pastille bientot">' + a.bientot + ' bientôt (30 j)</span> ' : '') +
           (a.manquantes ? '<span class="pastille manquant">' + a.manquantes + ' date à compléter</span> ' : '') + (a.aRanger ? '<span class="pastille">' + a.aRanger + ' à ranger</span>' : '') + '</p>'
         : '<p>Rien à signaler. 👍</p>') + '</button>';
+
+      // 1 bis. Rappels de produits (chargés ensuite : la requête vers RappelConso peut prendre quelques secondes)
+      h += '<div class="carte" id="c-rappels"><h2>🚨 Rappels de produits</h2><p class="aide">Contrôle sur RappelConso en cours…</p></div>';
 
       // 2. Stock bas
       h += '<div class="carte"><h2>📉 Stock bas</h2>';
@@ -74,6 +95,8 @@
 
       VF.ecran(h, 'Vigie-fridge');
       VF.$('#c-alertes').onclick = VF.ecranAlertes;
+      VF.api('GET', '/api/rappels').then(function (r) { const z = VF.$('#c-rappels'); if (z) z.innerHTML = VF.htmlRappels(r); })
+        .catch(function () { const z = VF.$('#c-rappels'); if (z) z.innerHTML = '<h2>🚨 Rappels de produits</h2><p class="aide">Contrôle indisponible pour le moment. <a href="https://rappel.conso.gouv.fr" target="_blank" rel="noopener">Voir RappelConso</a></p>'; });
       document.querySelectorAll('.lien-eq').forEach(function (b) { b.onclick = function () { VF.ecranEquipement(b.dataset.id); }; });
       const rafraichir = function (p) { p.then(VF.ecranAccueil).catch(function (e) { VF.toast(e.message, true); }); };
       document.querySelectorAll('[data-co]').forEach(function (b) { b.onchange = function () { rafraichir(VF.api('PATCH', '/api/tableau/courses/' + b.dataset.co, { fait: b.checked })); }; });

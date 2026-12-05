@@ -26,6 +26,24 @@ const ok = (nom, fn) => Promise.resolve().then(fn).then(() => { n++; console.log
     const r = estimerStockBas({ a: 3, b: 0, c: 40 }, { a: { nom: 'A', total: 30, sorties: 5 }, b: { nom: 'B', total: 30, sorties: 5 }, c: { nom: 'C', total: 30, sorties: 5 } }, 30);
     assert.equal(r.suivis.length, 3); assert.deepEqual(r.bas.map((x) => x.nom + ':' + x.etat), ['B:epuise', 'A:bas']); });
 
+  const { evaluer, lireIdentification, gtinEgal } = require('../src/routes/rappels');
+  await ok('rappels : code-barres EAN13 = GTIN14 avec zéro devant', () => { assert.ok(gtinEgal('3760018883176', '03760018883176')); assert.ok(!gtinEgal('3760018883176', '3700158412362')); assert.ok(!gtinEgal('1234', '1234')); });
+  await ok('rappels : lecture de l\'identification', () => { const i = lireIdentification('3760018883176$k316b$date limite de consommation$2026-12-10$'); assert.equal(i.gtin, '3760018883176'); assert.equal(i.lot, 'k316b'); assert.equal(i.debut, '2026-12-10'); });
+  const prodA = { codeBarres: '3760018883176', marque: '' };
+  const rap = (id) => ({ numero_fiche: 'X', identification_produits: [id], marque_produit: 'autre', modeles_ou_references: 'autre chose', libelle: '' });
+  await ok('rappels : même code-barres + même lot (casse ignorée) -> rappel', () => assert.equal(evaluer({ numLot: 'K316B', produitNom: 'A' }, prodA, rap('3760018883176$k316b$date limite de consommation$2026-12-10$')).niveau, 'rappel'));
+  await ok('rappels : même code-barres, autre lot -> aucune alerte', () => assert.equal(evaluer({ numLot: 'ZZ99', produitNom: 'A' }, prodA, rap('3760018883176$k316b$date limite de consommation$2026-12-10$')), null));
+  await ok('rappels : lot du stock inconnu -> à vérifier', () => assert.equal(evaluer({ numLot: '', produitNom: 'A' }, prodA, rap('3760018883176$k316b$date limite de consommation$2026-12-10$')).niveau, 'verifier'));
+  await ok('rappels : tous les lots -> rappel ; date hors plage -> aucune alerte', () => {
+    const r = rap('3760018883176$tous les lots$date limite de consommation$2023-06-01$2029-06-30');
+    assert.equal(evaluer({ numLot: 'Q', dateLimiteFin: new Date('2027-01-01') }, prodA, r).niveau, 'rappel');
+    assert.equal(evaluer({ numLot: 'Q', dateLimiteFin: new Date('2031-01-01') }, prodA, r), null); });
+  await ok('rappels : lot décrit par une plage -> à vérifier', () => assert.equal(evaluer({ numLot: 'Q1', produitNom: 'A' }, prodA, rap('3760018883176$vendues entre le 25/11 et le 29/11$date limite de consommation$2026-11-27$')).niveau, 'verifier'));
+  await ok('rappels : par le nom, 2 mots distinctifs -> à vérifier ; 1 seul -> rien', () => {
+    const r = { numero_fiche: 'N', identification_produits: [], marque_produit: 'x', modeles_ou_references: 'cordons bleus de dinde panés', libelle: '' };
+    assert.equal(evaluer({ produitNom: 'Cordons bleus de dinde' }, {}, r).niveau, 'verifier');
+    assert.equal(evaluer({ produitNom: 'Glace vanille' }, {}, r), null); });
+
   const srv = createApp().listen(0);
   const base = 'http://127.0.0.1:' + srv.address().port;
   const appel = async (m, p, corps, token) => {
