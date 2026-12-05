@@ -8,12 +8,15 @@
   VF.ecranEquipements = async function () {
     VF.arreterScan(); VF.onglet('equip'); VF.attente('Connexion au serveur…');
     try {
-      const r = await Promise.all([VF.api('GET', '/api/equipements'), VF.api('GET', '/api/stock/bientot?jours=30')]);
-      VF.equips = r[0]; const alertes = r[1];
+      const r = await Promise.all([VF.api('GET', '/api/equipements'), VF.api('GET', '/api/stock/bientot?jours=30'), VF.api('GET', '/api/foyers')]);
+      VF.equips = r[0]; const alertes = r[1]; const lieux = {}; r[2].forEach(function (f) { lieux[f._id] = f.lieu; });
       let h = '';
       if (alertes.length) h += '<div class="bandeau" id="go-alertes">⚠ ' + alertes.length + ' produit' + (alertes.length > 1 ? 's' : '') + ' à surveiller (date proche ou dépassée) →</div>';
       if (!VF.equips.length) h += '<div class="carte"><p>Aucun équipement pour l\'instant. Crée ton premier congélateur ou cellier.</p></div>';
-      VF.equips.forEach(function (q) {
+      let dernier = null;
+      VF.equips.slice().sort(function (a, b) { return (lieux[a.foyerId] || 'zz').localeCompare(lieux[b.foyerId] || 'zz', 'fr'); }).forEach(function (q) {
+        const lieu = lieux[q.foyerId] || 'Sans lieu';
+        if (lieu !== dernier) { h += '<h2 class="lieu">📍 ' + E(lieu) + '</h2>'; dernier = lieu; }
         h += '<button class="carte lien" data-id="' + E(q._id) + '"><strong>' + E(q.nom) + '</strong><br><span class="aide">' + E(VF.TYPES[q.type] || q.type) +
           ' · ' + (q.emplacements || []).length + ' emplacement(s)' + (q.droit !== 'proprietaire' ? ' · partagé (' + E(q.droit) + ')' : '') + '</span></button>';
       });
