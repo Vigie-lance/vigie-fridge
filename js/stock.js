@@ -122,6 +122,17 @@
     catch (e) { VF.toast(e.message, true); }
   };
 
+  // ---- Correction de quantité (ex. un paquet de 8 pièces saisi comme « 1 »)
+  VF.corriger = async function (id, ligne, retour) {
+    const rep = prompt('Quantité exacte en stock pour « ' + ligne.produitNom + ' » (actuellement ' + VF.qteTxt(ligne) + ') ?', String(ligne.quantite));
+    if (rep === null) return;
+    const q = ligne.unite && ligne.unite !== 'u' ? parseFloat(String(rep).replace(',', '.')) : parseInt(rep, 10);
+    if (!(q > 0)) { VF.toast('Quantité invalide', true); return; }
+    const corps = { quantite: q };
+    if (typeof ligne.prixUnitaire === 'number' && q !== ligne.quantite && confirm('Le prix enregistré (' + ligne.prixUnitaire + ' €) est le prix de la ligne entière ?\nOK = oui : le prix unitaire est recalculé pour ' + q + '.\nAnnuler = on garde ' + ligne.prixUnitaire + ' € par unité.')) corps.prixUnitaire = Math.round(ligne.prixUnitaire * ligne.quantite / q * 1000) / 1000;
+    try { await VF.api('POST', '/api/stock/' + id + '/corriger', corps); VF.toast('Quantité corrigée ✔'); retour(); } catch (e) { VF.toast(e.message, true); }
+  };
+
   // ---- Déplacement : autre emplacement, autre équipement, ou autre lieu (ex. Le Moustoir -> Bannalec)
   VF.deplacer = function (id, max, equip) {
     const eq = VF.equips.filter(function (q) { return q.droit !== 'lecture' && (q.emplacements || []).length; });
@@ -160,12 +171,12 @@
         const et = VF.etatDate(s);
         h += '<div class="carte"><div class="ligne"><div>' + VF.mini(s) + '<strong>' + E(s.produitNom) + '</strong> × ' + VF.qteTxt(s) +
           '<br>' + VF.pastille(s) + (s.numLot ? ' <span class="aide">lot ' + E(s.numLot) + '</span>' : '') + '</div>' +
-          '<div class="actions">' + (s.infoManquante ? '<button data-a="c" data-id="' + E(s._id) + '">Compléter</button>' : '') + '<button data-a="r" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Ranger</button><button data-a="s" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Sortir</button></div></div></div>';
+          '<div class="actions">' + (s.infoManquante ? '<button data-a="c" data-id="' + E(s._id) + '">Compléter</button>' : '') + '<button data-a="r" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Ranger</button><button data-a="s" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Sortir</button><button data-a="k" data-id="' + E(s._id) + '">Corriger</button></div></div></div>';
       });
       VF.ecran(h, 'À ranger (' + l.length + ')');
       VF.$('#ajout-ar').onclick = function () { VF.ecranAjout(null); };
       document.querySelectorAll('.actions button').forEach(function (b) {
-        b.onclick = function () { b.dataset.a === 'c' ? VF.completer(b.dataset.id, VF.ecranARanger) : b.dataset.a === 'r' ? VF.ranger(b.dataset.id, +b.dataset.q) : VF.sortir(b.dataset.id, +b.dataset.q, null); };
+        b.onclick = function () { b.dataset.a === 'c' ? VF.completer(b.dataset.id, VF.ecranARanger) : b.dataset.a === 'k' ? VF.corriger(b.dataset.id, l.find(function (x) { return String(x._id) === b.dataset.id; }), VF.ecranARanger) : b.dataset.a === 'r' ? VF.ranger(b.dataset.id, +b.dataset.q) : VF.sortir(b.dataset.id, +b.dataset.q, null); };
       });
     } catch (e) { VF.toast(e.message, true); }
   };

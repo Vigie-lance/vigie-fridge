@@ -186,6 +186,19 @@ router.post('/:id/consommer', wrap(async (req, res) => {
   res.json({ restant: Math.max(0, restant) });
 }));
 
+// Correction de quantité (inventaire, erreur de saisie, paquet qui contient plusieurs pièces) ; le prix unitaire peut être ajusté en même temps
+router.post('/:id/corriger', wrap(async (req, res) => {
+  const { s } = await chargerStock(oid(req.params.id), req.userId, 'ecriture');
+  const unite = req.body.unite !== undefined ? uniteValide(req.body.unite) : uniteValide(s.unite);
+  const q = quantiteValide(req.body.quantite, unite);
+  const ancienne = s.quantite;
+  const maj = { quantite: q, unite };
+  if (req.body.prixUnitaire !== undefined && req.body.prixUnitaire !== null) maj.prixUnitaire = num(req.body.prixUnitaire, 'Prix unitaire', { min: 0, max: 100000, requis: false });
+  const r = await col('stock').findOneAndUpdate({ _id: s._id }, { $set: maj }, { returnDocument: 'after' });
+  await mouvement({ type: 'correction', stockId: s._id, produitId: s.produitId, produitNom: s.produitNom, equipementId: s.equipementId, de: s.emplacementId, quantite: q, ancienneQuantite: ancienne, userId: req.userId });
+  res.json(r);
+}));
+
 // Ouverture d'un produit (frigo surtout) : « ouvert le … », à consommer sous N jours. Si on n'ouvre qu'une partie de la ligne, elle est scindée.
 router.post('/:id/ouvrir', wrap(async (req, res) => {
   const { s } = await chargerStock(oid(req.params.id), req.userId, 'ecriture');

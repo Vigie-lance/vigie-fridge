@@ -64,7 +64,7 @@
           const et = VF.etatDate(s);
           h += '<div class="ligne"><div>' + VF.mini(s) + '<strong>' + E(s.produitNom) + '</strong> × ' + VF.qteTxt(s) +
             '<br>' + VF.pastille(s) + (premiers[s._id] ? ' <span class="pastille bientot">⬆ à sortir en premier</span>' : '') + (s.numLot ? ' <span class="aide">lot ' + E(s.numLot) + '</span>' : '') + VF.detailsTxt(s) + '</div>' +
-            (peutEcrire ? '<div class="actions">' + (s.infoManquante ? '<button data-a="comp" data-id="' + E(s._id) + '">Compléter</button>' : '') + (!s.ouvertLe && e.zone !== 'negatif' ? '<button data-a="ouv" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '" data-u="' + E(s.unite || 'u') + '">Ouvrir</button>' : '') + '<button data-a="etq" data-id="' + E(s._id) + '">🏷</button><button data-a="conso" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '" data-u="' + E(s.unite || 'u') + '">Sortir</button><button data-a="dep" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Déplacer</button></div>' : '') + '</div>';
+            (peutEcrire ? '<div class="actions">' + (s.infoManquante ? '<button data-a="comp" data-id="' + E(s._id) + '">Compléter</button>' : '') + (!s.ouvertLe && e.zone !== 'negatif' ? '<button data-a="ouv" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '" data-u="' + E(s.unite || 'u') + '">Ouvrir</button>' : '') + '<button data-a="k" data-id="' + E(s._id) + '">Corriger</button><button data-a="etq" data-id="' + E(s._id) + '">🏷</button><button data-a="conso" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '" data-u="' + E(s.unite || 'u') + '">Sortir</button><button data-a="dep" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Déplacer</button></div>' : '') + '</div>';
         });
         h += '</div>';
       });
@@ -76,7 +76,7 @@
       const fe = VF.$('#f-emp');
       if (fe) fe.onsubmit = async function (ev) { ev.preventDefault(); try { await VF.api('POST', '/api/equipements/' + id + '/emplacements', { nom: ev.target.nom.value, zone: ev.target.zone.value }); VF.ecranEquipement(id); } catch (e) { VF.toast(e.message, true); } };
       document.querySelectorAll('.actions button').forEach(function (b) {
-        b.onclick = function () { b.dataset.a === 'comp' ? VF.completer(b.dataset.id, function () { VF.ecranEquipement(q._id); }) : b.dataset.a === 'ouv' ? VF.ouvrir(b.dataset.id, +b.dataset.q, b.dataset.u, q, stock.find(function (x) { return String(x._id) === b.dataset.id; })) : b.dataset.a === 'etq' ? VF.etiquetteLigne(stock.find(function (x) { return String(x._id) === b.dataset.id; }), q, function () { VF.ecranEquipement(q._id); }) : b.dataset.a === 'conso' ? VF.sortir(b.dataset.id, +b.dataset.q, q, b.dataset.u) : VF.deplacer(b.dataset.id, +b.dataset.q, q); };
+        b.onclick = function () { b.dataset.a === 'comp' ? VF.completer(b.dataset.id, function () { VF.ecranEquipement(q._id); }) : b.dataset.a === 'ouv' ? VF.ouvrir(b.dataset.id, +b.dataset.q, b.dataset.u, q, stock.find(function (x) { return String(x._id) === b.dataset.id; })) : b.dataset.a === 'k' ? VF.corriger(b.dataset.id, stock.find(function (x) { return String(x._id) === b.dataset.id; }), function () { VF.ecranEquipement(q._id); }) : b.dataset.a === 'etq' ? VF.etiquetteLigne(stock.find(function (x) { return String(x._id) === b.dataset.id; }), q, function () { VF.ecranEquipement(q._id); }) : b.dataset.a === 'conso' ? VF.sortir(b.dataset.id, +b.dataset.q, q, b.dataset.u) : VF.deplacer(b.dataset.id, +b.dataset.q, q); };
       });
     } catch (e) { VF.toast(e.message, true); VF.ecranEquipements(); }
   };
