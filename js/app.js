@@ -20,10 +20,16 @@
     VF.$('#nav [data-o=chercher]').onclick = VF.ecranRecherche;
     VF.$('#btn-menu').onclick = function () { const m = VF.$('#menu'); m.hidden = !m.hidden; };
     VF.$('#btn-export').onclick = function () { VF.$('#menu').hidden = true; VF.ecranExport(); };
+    VF.$('#btn-etiq').onclick = function () { VF.$('#menu').hidden = true; VF.ecranEtiquettes(); };
     VF.$('#btn-foyers').onclick = function () { VF.$('#menu').hidden = true; VF.ecranFoyers(); };
     VF.$('#btn-deco').onclick = VF.deconnexion;
     VF.$('#version').textContent = 'version ' + VF.VERSION;
     VF.demarrer();
+    // Lien d'un QR d'étiquette : ?q=lot ou nom -> ouvre la recherche
+    try {
+      const qs = new URLSearchParams(location.search).get('q');
+      if (qs && VF.jeton()) { VF.ecranRecherche(); const f = VF.$('#f-q'); f.q.value = qs.slice(0, 60); if (qs.length >= 2) f.onsubmit({ preventDefault: function () {} }); history.replaceState(null, '', location.pathname); }
+    } catch (e) { /* lien ignoré */ }
     // Installation sur l'écran d'accueil + ouverture sans réseau (service worker minimal)
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
   });

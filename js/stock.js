@@ -43,7 +43,7 @@
       '<label>Magasin (facultatif)<input name="mag" maxlength="80"></label>' +
       '<details id="opts"><summary>Options : frigo, fait maison, bouteille</summary>' +
       '<label><input type="checkbox" name="maison"> Plat fait maison (sans date d\'étiquette)</label>' +
-      '<div id="b-maison" hidden><label>Date de préparation<input name="dFab" type="date" value="' + aujourdhui + '"></label><label>Se conserve (jours)<input name="dureeMaison" type="number" min="1" inputmode="numeric" placeholder="Ex. 3"></label></div>' +
+      '<div id="b-maison" hidden><label>Date de préparation<input name="dFab" type="date" value="' + aujourdhui + '"></label><label>Se conserve (jours)<input name="dureeMaison" type="number" min="1" inputmode="numeric" placeholder="Ex. 3"></label><p class="aide" id="lot-auto"></p><p class="aide">Plusieurs boîtes de la même cuisson : une seule ligne avec la quantité totale. Pour ajouter à une fournée déjà saisie, tape son numéro dans « Numéro de lot ».</p></div>' +
       '<label>Déjà ouvert le<input name="ouvertLe" type="date"></label>' +
       '<label>À consommer sous (jours après ouverture)<input name="dureeOuv" type="number" min="1" inputmode="numeric" placeholder="Ex. 3"></label>' +
       '<hr><p class="aide">Bouteille (cave à vin)</p><label>Millésime<input name="millesime" type="number" min="1800" max="2100" inputmode="numeric"></label>' +
@@ -57,6 +57,15 @@
       VF.$('#b-maison').hidden = !f.maison.checked;
     }
     f.prec.forEach ? f.prec.forEach(function (r) { r.onchange = bascule; }) : null;
+    // N° de lot automatique des plats maison : AAMMJJ-N (aperçu, réservé à l'enregistrement)
+    const majLot = async function () {
+      const z = VF.$('#lot-auto'); if (!z) return;
+      if (!f.maison.checked) { z.textContent = ''; return; }
+      if (f.lot.value.trim()) { z.textContent = 'Ajout à la fournée ' + f.lot.value.trim(); return; }
+      try { const r = await VF.api('GET', '/api/stock/prochain-lot?date=' + encodeURIComponent(f.dFab.value || aujourdhui)); z.textContent = 'Nouvelle fournée, numéro de lot automatique : ' + r.numLot; }
+      catch (e) { z.textContent = 'Numéro de lot automatique (AAMMJJ-N)'; }
+    };
+    ['maison', 'dFab', 'lot'].forEach(function (n) { f[n].addEventListener('change', majLot); f[n].addEventListener('input', majLot); });
     ['maison', 'garde', 'ouvertLe', 'dureeOuv'].forEach(function (n) { f[n].onchange = bascule; f[n].oninput = bascule; });
     // Ouvre les options quand l'emplacement choisi est au frigo ou que l'équipement est une cave
     const zoneChoisie = function () { const m = emps.find(function (x) { return x.id === (f.emp && f.emp.value); }); return m ? m.zone : null; };
@@ -85,10 +94,12 @@
             conditionnement: prod.conditionnement, categorie: prod.categorie, imageUrl: prod.imageUrl, nutriscore: prod.nutriscore, source: source === 'openfoodfacts' ? 'openfoodfacts' : 'manuel' });
           produitId = p._id;
         }
-        await VF.api('POST', '/api/stock', { equipementId: equip ? equip._id : undefined, emplacementId: equip ? f.emp.value : undefined, produitId: produitId, quantite: +f.qte.value, unite: f.unite.value,
+        const ligne = await VF.api('POST', '/api/stock', { equipementId: equip ? equip._id : undefined, emplacementId: equip ? f.emp.value : undefined, produitId: produitId, quantite: +f.qte.value, unite: f.unite.value,
           numLot: f.lot.value || undefined, typeDate: dateLimite ? typeDate : undefined, dateLimite: dateLimite || undefined, dateCongelation: (equip && equip.type && /congelateur|combo/.test(equip.type)) || !equip ? aujourdhui : undefined,
           prixUnitaire: f.prix.value ? +f.prix.value : undefined, magasin: f.mag.value || undefined, ...extra });
-        VF.toast('Ajouté au stock ✔'); equip ? VF.ecranEquipement(equip._id) : VF.ecranARanger();
+        VF.toast('Ajouté au stock ✔' + (ligne && ligne.numLot && extra.maisonFait ? ' — lot ' + ligne.numLot : ''));
+        const retour = function () { equip ? VF.ecranEquipement(equip._id) : VF.ecranARanger(); };
+        if ((extra.maisonFait || extra.details) && ligne && VF.etiquetteLigne && confirm('Imprimer l\'étiquette maintenant ?')) VF.etiquetteLigne(ligne, equip, retour); else retour();
       } catch (e) { VF.toast(e.message, true); btn.disabled = false; }
     };
   };

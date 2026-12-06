@@ -6,7 +6,8 @@ const { col } = require('../db');
 const { equipementAvecDroit } = require('../access');
 const { HttpError, oid, str, num, dateEtiquette, wrap } = require('../util');
 
-const { uniteValide, quantiteValide, arrondi, limiteApresOuverture, JOUR } = require('../regles');
+const { uniteValide, quantiteValide, arrondi, limiteApresOuverture, prefixeLot, JOUR } = require('../regles');
+const aujourdhuiParis = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
 const TYPES_DATE = ['DLC', 'DDM'];
 const empExiste = (equip, empId) => (equip.emplacements || []).some((e) => e.id.equals(empId));
 // Ajoute la vignette du produit (imageUrl du catalogue) à chaque ligne de stock
@@ -56,13 +57,21 @@ router.post('/', wrap(async (req, res) => {
     if (!TYPES_DATE.includes(typeDate)) throw new HttpError(400, 'Type de date : DLC ou DDM');
   }
   const unite = uniteValide(req.body.unite);
+  // Plat maison sans numéro de lot saisi : on réserve le suivant (nouvelle fournée). Un numéro saisi = ajout à une fournée existante.
+  let numLotAuto = null;
+  if (req.body.maisonFait && !str(req.body.numLot, 'Numéro de lot', 60, false)) {
+    const p = prefixeLot(req.body.dateFabrication || aujourdhuiParis());
+    if (!p) throw new HttpError(400, 'Date de préparation invalide');
+    const c = await col('compteurs_lots').findOneAndUpdate({ _id: p }, { $inc: { n: 1 } }, { upsert: true, returnDocument: 'after' });
+    numLotAuto = p + '-' + (c.value ? c.value.n : c.n);
+  }
   const doc = {
     equipementId, emplacementId, produitId: produit._id, produitNom: produit.nom,
     unite, quantite: quantiteValide(req.body.quantite, unite),
     maisonFait: req.body.maisonFait ? true : undefined,
     dateFabrication: req.body.dateFabrication ? dateEtiquette(req.body.dateFabrication).dateLimiteFin : undefined,
     details: lireDetails(req.body.details),
-    numLot: str(req.body.numLot, 'Numéro de lot', 60, false),
+    numLot: numLotAuto || str(req.body.numLot, 'Numéro de lot', 60, false),
     typeDate, ...(sansDate ? { dateLimite: null, precision: null, dateLimiteFin: null, infoManquante: true } : dateEtiquette(req.body.dateLimite)),
     note: str(req.body.note, 'Note', 200, false),
     dateCongelation: req.body.dateCongelation ? dateEtiquette(req.body.dateCongelation).dateLimiteFin : undefined,
@@ -79,6 +88,14 @@ router.post('/', wrap(async (req, res) => {
 }));
 
 // Produits « à ranger » de l'utilisateur (sans équipement)
+// Prochain numéro de lot « fournée » pour une date (sans le réserver) : AAMMJJ-N
+router.get('/prochain-lot', wrap(async (req, res) => {
+  const p = prefixeLot(req.query.date || aujourdhuiParis());
+  if (!p) throw new HttpError(400, 'Date invalide');
+  const c = await col('compteurs_lots').findOne({ _id: p });
+  res.json({ numLot: p + '-' + ((c ? c.n : 0) + 1) });
+}));
+
 router.get('/a-ranger', wrap(async (req, res) => {
   res.json(await avecImages(await col('stock').find({ equipementId: null, creePar: req.userId }).sort({ dateLimiteFin: 1 }).toArray()));
 }));

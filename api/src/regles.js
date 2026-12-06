@@ -34,4 +34,11 @@ function etatTemperature(zone, tempC) {
   const seuil = SEUILS_TEMP[zone];
   return seuil === undefined ? 'ok' : tempC <= seuil ? 'ok' : 'hors';
 }
-module.exports = { JOUR, ZONES, ZONE_PAR_TYPE, UNITES, SEUILS_TEMP, zoneDe, arrondi, uniteValide, quantiteValide, limiteApresOuverture, etatTemperature };
+// Numéro de lot des plats maison : AAMMJJ-N (N = n° de la fournée du jour). Ex. 260810-1 = 1re fournée du 10 août 2026.
+function prefixeLot(dateISO) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateISO || ''));
+  if (!m) return null;
+  return m[1].slice(2) + m[2] + m[3];
+}
+
+module.exports = { prefixeLot, JOUR, ZONES, ZONE_PAR_TYPE, UNITES, SEUILS_TEMP, zoneDe, arrondi, uniteValide, quantiteValide, limiteApresOuverture, etatTemperature };

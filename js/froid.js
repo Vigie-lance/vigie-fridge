@@ -5,7 +5,7 @@
   const E = VF.esc;
 
   // Ouvrir un produit : « à consommer sous N jours après ouverture » ; si plusieurs unités, on choisit combien on en ouvre
-  VF.ouvrir = async function (id, max, unite, equip) {
+  VF.ouvrir = async function (id, max, unite, equip, ligne) {
     const vrac = unite && unite !== 'u';
     const duree = prompt('Une fois ouvert, à consommer sous combien de jours ? (voir l\'étiquette, ex. 3)', '3');
     if (duree === null) return;
@@ -21,7 +21,10 @@
     try {
       const r = await VF.api('POST', '/api/stock/' + id + '/ouvrir', { duree: d, quantite: q });
       VF.toast('Ouvert ✔ — à consommer avant le ' + VF.dateTxt(String(r.dateLimiteFin).slice(0, 10)));
-      VF.ecranEquipement(equip._id);
+      const retour = function () { VF.ecranEquipement(equip._id); };
+      if (ligne && VF.etiquetteLigne && confirm('Imprimer l\'étiquette « ouvert le » maintenant ?')) {
+        VF.etiquetteLigne(Object.assign({}, ligne, { quantite: q, typeDate: 'DLC', dateLimite: String(r.dateLimiteFin).slice(0, 10), dateLimiteFin: r.dateLimiteFin, ouvertLe: new Date().toISOString() }), equip, retour);
+      } else retour();
     } catch (e) { VF.toast(e.message, true); }
   };
 
