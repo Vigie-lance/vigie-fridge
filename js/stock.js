@@ -32,7 +32,7 @@
       (prod.imageUrl ? '<img class="vignette" src="' + E(prod.imageUrl) + '" alt="">' : '') +
       '<label>Nom du produit<input name="nom" required maxlength="160" value="' + E(prod.nom || '') + '"></label>' +
       '<label>Marque<input name="marque" maxlength="80" value="' + E(prod.marque || '') + '"></label>' +
-      '<hr>' + (equip ? '<label>Emplacement<select name="emp" required>' + emps.map(function (e) { return '<option value="' + E(e.id) + '">' + E(e.nom) + '</option>'; }).join('') + '</select></label>' : '<p class="aide">Ce produit ira dans « À ranger » : tu choisiras le congélateur plus tard.</p>') +
+      '<hr>' + (equip ? '<label>Emplacement<select name="emp" required>' + emps.map(function (e) { return '<option value="' + E(e.id) + '">' + E(e.nom) + '</option>'; }).join('') + '</select></label>' + (emps.length > 1 ? '<details id="rep"><summary>Répartir entre plusieurs emplacements</summary><p class="aide">Indique combien d\'unités vont dans chaque emplacement : la quantité totale et le numéro de lot restent les mêmes.</p>' + emps.map(function (e) { return '<label>' + E(e.nom) + '<input class="rep" data-emp="' + E(e.id) + '" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>'; }).join('') + '</details>' : '') : '<p class="aide">Ce produit ira dans « À ranger » : tu choisiras le congélateur plus tard.</p>') +
       '<div class="enligne"><label style="flex:1">Quantité<input name="qte" type="number" min="0.001" step="any" value="1" required inputmode="decimal"></label><label style="flex:1">Unité<select name="unite"><option value="u">unité(s)</option><option value="g">g</option><option value="kg">kg</option><option value="mL">mL</option><option value="L">L</option></select></label></div>' +
       '<label>Type de date<select name="typeDate"><option value="DLC">DLC — à consommer jusqu\'au (danger après)</option><option value="DDM">DDM — à consommer de préférence avant</option></select></label>' +
       '<div class="enligne"><label><input type="radio" name="prec" value="jour" checked> Jour précis</label><label><input type="radio" name="prec" value="mois"> Mois seul</label></div>' +
@@ -94,9 +94,16 @@
             conditionnement: prod.conditionnement, categorie: prod.categorie, imageUrl: prod.imageUrl, nutriscore: prod.nutriscore, source: source === 'openfoodfacts' ? 'openfoodfacts' : 'manuel' });
           produitId = p._id;
         }
-        const ligne = await VF.api('POST', '/api/stock', { equipementId: equip ? equip._id : undefined, emplacementId: equip ? f.emp.value : undefined, produitId: produitId, quantite: +f.qte.value, unite: f.unite.value,
-          numLot: f.lot.value || undefined, typeDate: dateLimite ? typeDate : undefined, dateLimite: dateLimite || undefined, dateCongelation: (equip && equip.type && /congelateur|combo/.test(equip.type)) || !equip ? aujourdhui : undefined,
-          prixUnitaire: f.prix.value ? +f.prix.value : undefined, magasin: f.mag.value || undefined, ...extra });
+        const parts = [].slice.call(document.querySelectorAll('input.rep')).map(function (x) { return { emp: x.dataset.emp, qte: parseInt(x.value, 10) }; }).filter(function (x) { return x.qte > 0; });
+        const poster = function (empId, qte, lot) { return VF.api('POST', '/api/stock', { equipementId: equip ? equip._id : undefined, emplacementId: empId, produitId: produitId, quantite: qte, unite: f.unite.value,
+          numLot: lot, typeDate: dateLimite ? typeDate : undefined, dateLimite: dateLimite || undefined, dateCongelation: (equip && equip.type && /congelateur|combo/.test(equip.type)) || !equip ? aujourdhui : undefined,
+          prixUnitaire: f.prix.value ? +f.prix.value : undefined, magasin: f.mag.value || undefined, ...extra }); };
+        let ligne, lot = f.lot.value || undefined;
+        if (equip && parts.length) {
+          if (f.unite.value !== 'u') throw new Error('La répartition ne s\'applique qu\'aux unités entières.');
+          for (const x of parts) { ligne = await poster(x.emp, x.qte, lot); if (!lot && ligne.numLot) lot = ligne.numLot; }
+          ligne.quantite = parts.reduce(function (a, x) { return a + x.qte; }, 0);
+        } else ligne = await poster(equip ? f.emp.value : undefined, +f.qte.value, lot);
         VF.toast('Ajouté au stock ✔' + (ligne && ligne.numLot && extra.maisonFait ? ' — lot ' + ligne.numLot : ''));
         const retour = function () { equip ? VF.ecranEquipement(equip._id) : VF.ecranARanger(); };
         if ((extra.maisonFait || extra.details) && ligne && VF.etiquetteLigne && confirm('Imprimer l\'étiquette maintenant ?')) VF.etiquetteLigne(ligne, equip, retour); else retour();

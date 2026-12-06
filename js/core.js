@@ -13,7 +13,7 @@ VF.esc = function (s) {
 
 // Jeton de connexion (stocké sur l'appareil)
 VF.jeton = function () { try { return localStorage.getItem('vf_jeton'); } catch (e) { return null; } };
-VF.setJeton = function (t) { try { if (t) localStorage.setItem('vf_jeton', t); else localStorage.removeItem('vf_jeton'); } catch (e) { /* ignoré */ } };
+VF.setJeton = function (t) { try { if (t) localStorage.setItem('vf_jeton', t); else { localStorage.removeItem('vf_jeton'); if (VF.viderHorsLigne) VF.viderHorsLigne(); } } catch (e) { /* ignoré */ } };
 
 // Appel de l'API. Renvoie le JSON ou lève une Error au message lisible.
 VF.api = async function (methode, chemin, corps) {
@@ -23,7 +23,8 @@ VF.api = async function (methode, chemin, corps) {
   try {
     r = await fetch(VF.API_URL + chemin, { method: methode, headers: h, body: corps ? JSON.stringify(corps) : undefined });
   } catch (e) {
-    throw new Error('Serveur injoignable. Il se réveille peut-être (jusqu\'à 1 minute) : réessaie dans un instant.');
+    const er = new Error('Serveur injoignable. Il se réveille peut-être (jusqu\'à 1 minute) : réessaie dans un instant.');
+    er.reseau = true; throw er;
   }
   let j = null;
   try { j = await r.json(); } catch (e) { /* pas de corps */ }

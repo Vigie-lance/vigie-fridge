@@ -31,5 +31,7 @@
       }
     };
   };
-  VF.deconnexion = function () { VF.setJeton(null); VF.ecranAuth('connexion'); VF.$('#menu').hidden = true; };
+  VF.deconnexion = function () {
+    if (VF.fileHorsLigne && VF.fileHorsLigne().length && !confirm('Des sorties faites hors ligne ne sont pas encore envoyées. Se déconnecter les efface. Continuer ?')) return;
+    VF.setJeton(null); if (VF.viderHorsLigne) VF.viderHorsLigne(true); VF.ecranAuth('connexion'); VF.$('#menu').hidden = true; };
 })();

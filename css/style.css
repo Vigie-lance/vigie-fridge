@@ -52,3 +52,6 @@ h2.lieu { margin:18px 4px 8px; color:var(--bleu); }
 
 .menu button { display:block; width:100%; margin:4px 0; }
 #partager { width:100%; margin:6px 0 12px; }
+
+/* Mode hors-ligne */
+.hors { background:#fff4d6; color:#6b4b00; border-bottom:1px solid #e6c971; padding:6px 12px; font-size:.85rem; text-align:center; }

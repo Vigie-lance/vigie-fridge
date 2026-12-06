@@ -43,6 +43,11 @@
       const q = VF.equips.find(function (x) { return x._id === id; });
       if (!q) throw new Error('Équipement introuvable');
       const stock = r[1], peutEcrire = q.droit !== 'lecture';
+      // Rotation premier entré / premier sorti : quand un même produit a plusieurs lignes, la plus proche de sa date (puis la plus ancienne) est à sortir en premier
+      const cle = function (s) { return (s.dateLimiteFin ? String(s.dateLimiteFin).slice(0, 10) : '9999-12-31') + '|' + (s.creeLe ? String(s.creeLe) : ''); };
+      const parProduit = {}; stock.forEach(function (s) { (parProduit[s.produitId] = parProduit[s.produitId] || []).push(s); });
+      const premiers = {};
+      Object.keys(parProduit).forEach(function (k) { const l = parProduit[k]; if (l.length > 1) premiers[l.slice().sort(function (a, b) { return cle(a) < cle(b) ? -1 : 1; })[0]._id] = true; });
       let h = '';
       if (peutEcrire) h += '<button class="principal gros" id="ajout">＋ Ajouter un produit</button>';
       if (peutEcrire && (q.emplacements || []).some(function (m) { return m.zone !== 'sec'; })) h += '<button id="releve">🌡 Relever la température</button>';
@@ -52,13 +57,13 @@
       if (sans.length) emps.push({ id: '?', nom: 'Sans emplacement' });
       if (!emps.length) h += '<div class="carte"><p>Ajoute d\'abord un emplacement (tiroir, séparation…).</p></div>';
       emps.forEach(function (e) {
-        const lignes = stock.filter(function (s) { return e.id === '?' ? sans.indexOf(s) >= 0 : s.emplacementId === e.id; });
+        const lignes = stock.filter(function (s) { return e.id === '?' ? sans.indexOf(s) >= 0 : s.emplacementId === e.id; }).sort(function (a, b) { return cle(a) < cle(b) ? -1 : cle(a) > cle(b) ? 1 : 0; });
         h += '<div class="carte"><h2>' + VF.zoneIcone(e.zone) + E(e.nom) + ' <span class="aide">(' + lignes.length + ')</span></h2>';
         if (!lignes.length) h += '<p class="aide">Vide</p>';
         lignes.forEach(function (s) {
           const et = VF.etatDate(s);
           h += '<div class="ligne"><div>' + VF.mini(s) + '<strong>' + E(s.produitNom) + '</strong> × ' + VF.qteTxt(s) +
-            '<br>' + VF.pastille(s) + (s.numLot ? ' <span class="aide">lot ' + E(s.numLot) + '</span>' : '') + VF.detailsTxt(s) + '</div>' +
+            '<br>' + VF.pastille(s) + (premiers[s._id] ? ' <span class="pastille bientot">⬆ à sortir en premier</span>' : '') + (s.numLot ? ' <span class="aide">lot ' + E(s.numLot) + '</span>' : '') + VF.detailsTxt(s) + '</div>' +
             (peutEcrire ? '<div class="actions">' + (s.infoManquante ? '<button data-a="comp" data-id="' + E(s._id) + '">Compléter</button>' : '') + (!s.ouvertLe && e.zone !== 'negatif' ? '<button data-a="ouv" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '" data-u="' + E(s.unite || 'u') + '">Ouvrir</button>' : '') + '<button data-a="etq" data-id="' + E(s._id) + '">🏷</button><button data-a="conso" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '" data-u="' + E(s.unite || 'u') + '">Sortir</button><button data-a="dep" data-id="' + E(s._id) + '" data-q="' + E(s.quantite) + '">Déplacer</button></div>' : '') + '</div>';
         });
         h += '</div>';
