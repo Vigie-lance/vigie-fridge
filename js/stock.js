@@ -48,6 +48,7 @@
       '<label>À consommer sous (jours après ouverture)<input name="dureeOuv" type="number" min="1" inputmode="numeric" placeholder="Ex. 3"></label>' +
       '<hr><p class="aide">Bouteille (cave à vin)</p><label>Millésime<input name="millesime" type="number" min="1800" max="2100" inputmode="numeric"></label>' +
       '<label>Appellation<input name="appellation" maxlength="100"></label><label>Garde conseillée jusqu\'en (année)<input name="garde" type="number" min="1900" max="2200" inputmode="numeric"></label></details>' +
+      (equip ? '<label><input type="checkbox" name="rafale" checked> Enchaîner : scanner un autre produit ensuite</label>' : '') +
       '<button class="principal gros" type="submit">Enregistrer en stock</button></form>', 'Fiche produit', function () { VF.ecranAjout(equip); });
     const f = VF.$('#f-prod');
     function bascule() {
@@ -68,6 +69,8 @@
     ['maison', 'dFab', 'lot'].forEach(function (n) { f[n].addEventListener('change', majLot); f[n].addEventListener('input', majLot); });
     ['maison', 'garde', 'ouvertLe', 'dureeOuv'].forEach(function (n) { f[n].onchange = bascule; f[n].oninput = bascule; });
     // Ouvre les options quand l'emplacement choisi est au frigo ou que l'équipement est une cave
+    // Saisie en rafale : on garde l'emplacement du produit précédent
+    if (equip && f.emp && VF._dernierEmp && VF._dernierEmp[equip._id] && emps.some(function (x) { return x.id === VF._dernierEmp[equip._id]; })) f.emp.value = VF._dernierEmp[equip._id];
     const zoneChoisie = function () { const m = emps.find(function (x) { return x.id === (f.emp && f.emp.value); }); return m ? m.zone : null; };
     if (equip && (equip.type === 'cave' || zoneChoisie() === 'positif')) VF.$('#opts').open = true;
     if (f.emp && f.emp.onchange !== undefined) f.emp.onchange = function () { if (zoneChoisie() === 'positif') VF.$('#opts').open = true; };
@@ -105,7 +108,8 @@
           ligne.quantite = parts.reduce(function (a, x) { return a + x.qte; }, 0);
         } else ligne = await poster(equip ? f.emp.value : undefined, +f.qte.value, lot);
         VF.toast('Ajouté au stock ✔' + (ligne && ligne.numLot && extra.maisonFait ? ' — lot ' + ligne.numLot : ''));
-        const retour = function () { equip ? VF.ecranEquipement(equip._id) : VF.ecranARanger(); };
+        if (equip) { VF._dernierEmp = VF._dernierEmp || {}; VF._dernierEmp[equip._id] = parts.length ? parts[parts.length - 1].emp : f.emp.value; }
+        const retour = function () { if (equip && f.rafale && f.rafale.checked) VF.ecranAjout(equip); else equip ? VF.ecranEquipement(equip._id) : VF.ecranARanger(); };
         if ((extra.maisonFait || extra.details) && ligne && VF.etiquetteLigne && confirm('Imprimer l\'étiquette maintenant ?')) VF.etiquetteLigne(ligne, equip, retour); else retour();
       } catch (e) { VF.toast(e.message, true); btn.disabled = false; }
     };
@@ -166,6 +170,7 @@
       const r = await Promise.all([VF.api('GET', '/api/stock/a-ranger'), VF.api('GET', '/api/equipements')]);
       const l = r[0]; VF.equips = r[1];
       let h = '<button class="principal gros" id="ajout-ar">＋ Ajouter un produit (sans le ranger)</button>';
+      if (l.length > 1) h += '<button id="ranger-tout">📦 Ranger plusieurs produits d\'un coup</button>';
       if (!l.length) h += '<div class="carte"><p>Rien à ranger. 👍</p></div>';
       l.forEach(function (s) {
         const et = VF.etatDate(s);
@@ -175,10 +180,34 @@
       });
       VF.ecran(h, 'À ranger (' + l.length + ')');
       VF.$('#ajout-ar').onclick = function () { VF.ecranAjout(null); };
+      const rt = VF.$('#ranger-tout'); if (rt) rt.onclick = function () { VF.rangerPlusieurs(l); };
       document.querySelectorAll('.actions button').forEach(function (b) {
         b.onclick = function () { b.dataset.a === 'c' ? VF.completer(b.dataset.id, VF.ecranARanger) : b.dataset.a === 'k' ? VF.corriger(b.dataset.id, l.find(function (x) { return String(x._id) === b.dataset.id; }), VF.ecranARanger) : b.dataset.a === 'r' ? VF.ranger(b.dataset.id, +b.dataset.q) : VF.sortir(b.dataset.id, +b.dataset.q, null); };
       });
     } catch (e) { VF.toast(e.message, true); }
+  };
+
+  // Ranger plusieurs produits « À ranger » d'un coup dans le même emplacement (quantité entière de chaque ligne)
+  VF.rangerPlusieurs = function (lignes) {
+    const eq = VF.equips.filter(function (q) { return q.droit !== 'lecture' && (q.emplacements || []).length; });
+    if (!eq.length) { VF.toast('Crée d\'abord un équipement avec au moins un emplacement.', true); return; }
+    const emps = function (i) { return eq[i].emplacements.map(function (e) { return '<option value="' + E(e.id) + '">' + E(e.nom) + '</option>'; }).join(''); };
+    VF.ecran('<form class="carte" id="f-rp"><h2>Ranger plusieurs produits</h2><label>Équipement<select name="eq">' + eq.map(function (q, i) { return '<option value="' + i + '">' + E(q.nom) + '</option>'; }).join('') + '</select></label>' +
+      '<label>Emplacement<select name="emp">' + emps(0) + '</select></label><p class="aide">Coche les produits qui vont à cet endroit :</p>' +
+      lignes.map(function (s, i) { return '<label><input type="checkbox" class="rp" value="' + i + '" checked> ' + E(s.produitNom) + ' × ' + VF.qteTxt(s) + '</label>'; }).join('') +
+      '<button class="principal gros" type="submit">Ranger la sélection</button></form>', 'Ranger plusieurs produits', VF.ecranARanger);
+    const f = VF.$('#f-rp');
+    f.eq.onchange = function () { f.emp.innerHTML = emps(+f.eq.value); };
+    f.onsubmit = async function (ev) {
+      ev.preventDefault();
+      const ch = [].slice.call(f.querySelectorAll('.rp:checked')).map(function (c) { return lignes[+c.value]; });
+      if (!ch.length) { VF.toast('Coche au moins un produit', true); return; }
+      let n = 0;
+      try {
+        for (const s of ch) { await VF.api('POST', '/api/stock/' + s._id + '/deplacer', { equipementId: eq[+f.eq.value]._id, emplacementId: f.emp.value, quantite: s.quantite }); n++; }
+        VF.toast(n + ' produit' + (n > 1 ? 's' : '') + ' rangé' + (n > 1 ? 's' : '') + ' ✔'); VF.ecranARanger();
+      } catch (e) { VF.toast((n ? n + ' rangé(s), puis erreur : ' : '') + e.message, true); if (n) VF.ecranARanger(); }
+    };
   };
 
   VF.ranger = function (id, max) {

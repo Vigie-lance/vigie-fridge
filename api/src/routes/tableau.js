@@ -50,7 +50,13 @@ async function perimetre(userId) {
 router.get('/', wrap(async (req, res) => {
   const { equips, accesStock, accesMvt } = await perimetre(req.userId);
   const now = Date.now();
-  const lignes = await col('stock').find(accesStock).toArray();
+  const depuis = new Date(now - 90 * JOUR);
+  // Les trois lectures indépendantes partent en même temps (le serveur gratuit est lent : chaque aller-retour compte)
+  const [lignes, mvts, manuel] = await Promise.all([
+    col('stock').find(accesStock).toArray(),
+    col('mouvements').find({ $and: [accesMvt, { date: { $gte: depuis } }] }, { projection: { type: 1, produitId: 1, produitNom: 1, quantite: 1, date: 1 } }).toArray(),
+    col('courses').find({ userId: req.userId }).sort({ fait: 1, creeLe: -1 }).limit(200).toArray(),
+  ]);
   const pids = [...new Set(lignes.map((l) => String(l.produitId)))];
   const prods = pids.length ? await col('produits').find({ _id: { $in: pids.map((i) => oid(i)) } }).toArray() : [];
   const prod = {}; prods.forEach((p) => { prod[String(p._id)] = p; });
@@ -67,8 +73,6 @@ router.get('/', wrap(async (req, res) => {
   });
 
   // Stock bas (apprentissage par la consommation sur 90 jours)
-  const depuis = new Date(now - 90 * JOUR);
-  const mvts = await col('mouvements').find({ $and: [accesMvt, { date: { $gte: depuis } }] }, { projection: { type: 1, produitId: 1, produitNom: 1, quantite: 1, date: 1 } }).toArray();
   const consos = {}; let premier = now;
   mvts.forEach((m) => {
     const t = new Date(m.date).getTime(); if (t < premier) premier = t;
@@ -98,22 +102,20 @@ router.get('/', wrap(async (req, res) => {
   });
 
   // Courses : liste manuelle + suggestions issues du stock bas
-  const manuel = await col('courses').find({ userId: req.userId }).sort({ fait: 1, creeLe: -1 }).limit(200).toArray();
   const deja = new Set(manuel.filter((c) => !c.fait).map((c) => c.nom.toLowerCase()));
   const suggestions = stockBas.filter((b) => !deja.has(b.nom.toLowerCase())).map((b) => ({ nom: b.nom, etat: b.etat, imageUrl: b.imageUrl }));
 
   // Températures : dernier relevé par équipement et par zone de froid (frigo ≤ 4 °C, congélateur ≤ -18 °C) ; « ancien » au-delà de 7 jours
-  const temperatures = [];
+  const paires = [];
   for (const e of equips) {
     const zones = new Set((e.emplacements || []).length ? e.emplacements.map((m) => zoneDe(e, m)) : [zoneDe(e, null)]);
-    for (const z of zones) {
-      if (SEUILS_TEMP[z] === undefined) continue;
-      const r = await col('releves').find({ equipementId: e._id, zone: z }).sort({ date: -1 }).limit(1).toArray();
-      const x = r[0];
-      const etat = !x ? 'aucun' : etatTemperature(z, x.tempC) === 'hors' ? 'hors' : (now - new Date(x.date).getTime() > 7 * JOUR ? 'ancien' : 'ok');
-      temperatures.push({ equipementId: e._id, equipementNom: e.nom, zone: z, seuil: SEUILS_TEMP[z], tempC: x ? x.tempC : null, date: x ? x.date : null, etat });
-    }
+    for (const z of zones) if (SEUILS_TEMP[z] !== undefined) paires.push([e, z]);
   }
+  const temperatures = await Promise.all(paires.map(async ([e, z]) => {
+    const x = (await col('releves').find({ equipementId: e._id, zone: z }).sort({ date: -1 }).limit(1).toArray())[0];
+    const etat = !x ? 'aucun' : etatTemperature(z, x.tempC) === 'hors' ? 'hors' : (now - new Date(x.date).getTime() > 7 * JOUR ? 'ancien' : 'ok');
+    return { equipementId: e._id, equipementNom: e.nom, zone: z, seuil: SEUILS_TEMP[z], tempC: x ? x.tempC : null, date: x ? x.date : null, etat };
+  }));
 
   res.json({
     equipements: equips.map((e) => ({ _id: e._id, nom: e.nom, type: e.type })), temperatures,

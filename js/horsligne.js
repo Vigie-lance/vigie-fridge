@@ -53,7 +53,13 @@
     bandeau();
   }
 
-  VF.api = async function (methode, chemin, corps) {
+  // Serveur gratuit endormi : si la réponse tarde, on le dit (le réveil prend 20 à 60 s)
+  let enAttente = 0, minuteur = null;
+  const debutAttente = function () { enAttente++; if (!minuteur) minuteur = setTimeout(function () { const z = document.getElementById('hors'); if (z && enAttente > 0) { z.textContent = '⏳ Le serveur se réveille (jusqu\'à 1 minute), patiente…'; z.hidden = false; } }, 4000); };
+  const finAttente = function () { enAttente = Math.max(0, enAttente - 1); if (!enAttente) { clearTimeout(minuteur); minuteur = null; bandeau(); } };
+  const apiAvecAttente = async function (methode, chemin, corps) { debutAttente(); try { return await apiInterne(methode, chemin, corps); } finally { finAttente(); } };
+
+  const apiInterne = async function (methode, chemin, corps) {
     const lecture = methode === 'GET' && chemin.indexOf('/api/auth/') !== 0;
     try {
       const r = await apiReelle(methode, chemin, corps);
@@ -78,6 +84,7 @@
       throw new Error('Pas de réseau : seules les sorties de stock peuvent se faire hors ligne.');
     }
   };
+  VF.api = apiAvecAttente;
 
   // Effacement des données mémorisées à la déconnexion (aucune donnée de stock ne reste sur l'appareil)
   VF.viderHorsLigne = function (aussiFile) {
